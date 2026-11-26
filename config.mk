@@ -1,5 +1,5 @@
 PACKAGE ?= feh
-VERSION ?= ${shell git describe --dirty}
+VERSION ?= ${shell git describe --dirty 2>/dev/null || echo 3.13.1-reloaded}
 
 app ?= 0
 curl ?= 1

@@ -37,6 +37,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "signals.h"
 #include "winwidget.h"
 #include "options.h"
+#include "timers.h"
 
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -324,7 +325,8 @@ int feh_is_image(feh_file * file, int magic_flags)
 	D(("file %s has mime type: %s\n", file->filename, mime_type));
 
 	if (strncmp(mime_type, "image/", 6) == 0 ||
-	    strcmp(mime_type, "audio/mpeg") == 0) {
+	    strcmp(mime_type, "audio/mpeg") == 0 ||
+	    strcmp(mime_type, "application/x-navi-animation") == 0) {
 		return 1;
 	}
 
@@ -349,15 +351,220 @@ int feh_is_image(__attribute__((unused)) feh_file * file, __attribute__((unused)
 }
 #endif
 
-int feh_load_image(Imlib_Image * im, feh_file * file)
+#ifdef IMLIB_IMAGE_ANIMATED
+static double feh_anim_delay_sec(int delay_ms)
+{
+	if (delay_ms <= 0)
+		delay_ms = 100;
+	else if (delay_ms < 10)
+		delay_ms = 10;
+	return (double) delay_ms / 1000.0;
+}
+
+static void feh_anim_compose(Imlib_Image canvas, Imlib_Image raw,
+		const Imlib_Frame_Info *finfo, feh_anim *a, int is_first)
+{
+	int cw, ch, fw, fh;
+
+	imlib_context_set_image(canvas);
+	cw = imlib_image_get_width();
+	ch = imlib_image_get_height();
+
+	if (is_first) {
+		imlib_context_set_blend(0);
+		imlib_context_set_color(0, 0, 0, 0);
+		imlib_image_fill_rectangle(0, 0, cw, ch);
+	} else if (a->prev_flags & IMLIB_FRAME_DISPOSE_CLEAR) {
+		imlib_image_set_has_alpha(1);
+		imlib_context_set_blend(0);
+		imlib_context_set_color(0, 0, 0, 0);
+		imlib_image_fill_rectangle(a->prev_x, a->prev_y, a->prev_w, a->prev_h);
+	} else if ((a->prev_flags & IMLIB_FRAME_DISPOSE_PREV) && a->prev_im) {
+		imlib_context_set_blend(0);
+		imlib_context_set_operation(IMLIB_OP_COPY);
+		imlib_blend_image_onto_image(a->prev_im, 1,
+				a->prev_x, a->prev_y, a->prev_w, a->prev_h,
+				a->prev_x, a->prev_y, a->prev_w, a->prev_h);
+	}
+
+	fw = finfo->frame_w > 0 ? finfo->frame_w : gib_imlib_image_get_width(raw);
+	fh = finfo->frame_h > 0 ? finfo->frame_h : gib_imlib_image_get_height(raw);
+
+	if (finfo->frame_flags & IMLIB_FRAME_DISPOSE_PREV) {
+		if (!a->prev_im) {
+			imlib_context_set_image(canvas);
+			a->prev_im = imlib_clone_image();
+			if (a->prev_im) {
+				imlib_context_set_image(a->prev_im);
+				imlib_image_set_has_alpha(1);
+			}
+		} else {
+			imlib_context_set_image(a->prev_im);
+			imlib_context_set_blend(0);
+			imlib_context_set_operation(IMLIB_OP_COPY);
+			imlib_blend_image_onto_image(canvas, 1,
+					finfo->frame_x, finfo->frame_y, fw, fh,
+					finfo->frame_x, finfo->frame_y, fw, fh);
+		}
+	}
+
+	if (!(finfo->frame_flags & IMLIB_FRAME_BLEND) && gib_imlib_image_has_alpha(raw)) {
+		imlib_context_set_image(canvas);
+		imlib_image_set_has_alpha(1);
+	}
+
+	if (fw > 0 && fh > 0) {
+		imlib_context_set_image(canvas);
+		imlib_context_set_blend((finfo->frame_flags & IMLIB_FRAME_BLEND) ? 1 : 0);
+		imlib_context_set_operation(IMLIB_OP_COPY);
+		imlib_blend_image_onto_image(raw, 1, 0, 0, fw, fh,
+				finfo->frame_x, finfo->frame_y, fw, fh);
+	}
+	imlib_context_set_blend(1);
+
+	a->prev_flags = finfo->frame_flags;
+	a->prev_x = finfo->frame_x;
+	a->prev_y = finfo->frame_y;
+	a->prev_w = fw;
+	a->prev_h = fh;
+}
+
+void feh_anim_free(feh_anim *a)
+{
+	if (!a)
+		return;
+	if (a->unlink && a->file)
+		unlink(a->file);
+	free(a->file);
+	if (a->prev_im)
+		gib_imlib_free_image_and_decache(a->prev_im);
+	free(a);
+}
+
+static feh_anim *feh_anim_try_init(Imlib_Image *im, char *path)
+{
+	Imlib_Frame_Info finfo;
+	Imlib_Image raw = *im;
+	Imlib_Image canvas;
+	const char *fmt;
+	int cw, ch, fw, fh, has_alpha;
+	feh_anim *a;
+
+	imlib_context_set_image(raw);
+	imlib_image_get_frame_info(&finfo);
+	if (!(finfo.frame_flags & IMLIB_IMAGE_ANIMATED) || finfo.frame_count <= 1)
+		return NULL;
+
+	cw = finfo.canvas_w > 0 ? finfo.canvas_w : imlib_image_get_width();
+	ch = finfo.canvas_h > 0 ? finfo.canvas_h : imlib_image_get_height();
+	fw = finfo.frame_w > 0 ? finfo.frame_w : imlib_image_get_width();
+	fh = finfo.frame_h > 0 ? finfo.frame_h : imlib_image_get_height();
+	fmt = imlib_image_format();
+	has_alpha = imlib_image_has_alpha() || finfo.frame_x != 0 || finfo.frame_y != 0
+		|| fw != cw || fh != ch;
+
+	canvas = imlib_create_image(cw, ch);
+	if (!canvas)
+		return NULL;
+
+	imlib_context_set_image(canvas);
+	if (fmt)
+		imlib_image_set_format(fmt);
+	imlib_image_set_has_alpha(1);
+
+	a = emalloc(sizeof(feh_anim));
+	memset(a, 0, sizeof(feh_anim));
+	a->file = estrdup(path);
+	a->frame = 1;
+	a->frame_count = finfo.frame_count;
+	a->next_time = feh_get_time() + feh_anim_delay_sec(finfo.frame_delay);
+
+	feh_anim_compose(canvas, raw, &finfo, a, 1);
+
+	if (!has_alpha) {
+		imlib_context_set_image(canvas);
+		imlib_image_set_has_alpha(0);
+	}
+
+	imlib_context_set_image(raw);
+	imlib_image_set_changes_on_disk();
+	imlib_free_image();
+
+	*im = canvas;
+	return a;
+}
+
+int feh_anim_step(Imlib_Image canvas, feh_anim *a, double now)
+{
+	Imlib_Frame_Info finfo;
+	Imlib_Image raw;
+	int next_frame;
+	double delay;
+
+	if (!canvas || !a || !a->file)
+		return 0;
+
+	next_frame = (a->frame >= a->frame_count) ? 1 : (a->frame + 1);
+	raw = imlib_load_image_frame(a->file, next_frame);
+	if (!raw && next_frame > 1) {
+		a->frame_count = a->frame;
+		next_frame = 1;
+		raw = imlib_load_image_frame(a->file, 1);
+	}
+	if (!raw)
+		return 0;
+
+	imlib_context_set_image(raw);
+	imlib_image_set_changes_on_disk();
+	imlib_image_get_frame_info(&finfo);
+	a->frame = next_frame;
+	if (finfo.frame_count > 0 && finfo.frame_count < a->frame_count)
+		a->frame_count = finfo.frame_count;
+
+	feh_anim_compose(canvas, raw, &finfo, a, next_frame == 1);
+
+	imlib_context_set_image(raw);
+	imlib_free_image();
+
+	delay = feh_anim_delay_sec(finfo.frame_delay);
+	a->next_time += delay;
+	if (a->next_time <= now || a->next_time > now + delay + 10.0)
+		a->next_time = now + delay;
+
+	return 1;
+}
+
+static Imlib_Image feh_imlib_load_first(const char *path, Imlib_Load_Error *err, int want_anim)
+{
+	Imlib_Image img;
+
+	*err = IMLIB_LOAD_ERROR_NONE;
+	if (want_anim) {
+		img = imlib_load_image_frame(path, 1);
+		if (img)
+			return img;
+	}
+	return imlib_load_image_with_error_return(path, err);
+}
+#endif
+
+static int feh_load_image_internal(Imlib_Image * im, feh_file * file, feh_anim ** anim_out)
 {
 	Imlib_Load_Error err = IMLIB_LOAD_ERROR_NONE;
 	enum feh_load_error feh_err = LOAD_ERROR_IMLIB;
 	enum { SRC_IMLIB, SRC_HTTP, SRC_MAGICK, SRC_DCRAW } image_source = SRC_IMLIB;
 	char *tmpname = NULL;
 	char *real_filename = NULL;
+#ifndef IMLIB_IMAGE_ANIMATED
+	(void) anim_out;
+#endif
 
 	D(("filename is %s, image is %p\n", file->filename, im));
+
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (anim_out)
+		*anim_out = NULL;
+#endif
 
 	if (!file || !file->filename)
 		return 0;
@@ -372,7 +579,11 @@ int feh_load_image(Imlib_Image * im, feh_file * file)
 	}
 	else {
 		if (feh_is_image(file, 0)) {
+#ifdef IMLIB_IMAGE_ANIMATED
+			*im = feh_imlib_load_first(file->filename, &err, anim_out != NULL);
+#else
 			*im = imlib_load_image_with_error_return(file->filename, &err);
+#endif
 		} else {
 			feh_err = LOAD_ERROR_MAGICBYTES;
 			err = IMLIB_LOAD_ERROR_NO_LOADER_FOR_FILE_FORMAT;
@@ -399,8 +610,16 @@ int feh_load_image(Imlib_Image * im, feh_file * file)
 	}
 
 	if (tmpname) {
+#ifdef IMLIB_IMAGE_ANIMATED
+		*im = feh_imlib_load_first(tmpname, &err, anim_out != NULL);
+#else
 		*im = imlib_load_image_with_error_return(tmpname, &err);
-		if (!err && im) {
+#endif
+		if (!err && im && *im) {
+#ifdef IMLIB_IMAGE_ANIMATED
+			if (anim_out)
+				*anim_out = feh_anim_try_init(im, tmpname);
+#endif
 			real_filename = file->filename;
 			file->filename = tmpname;
 
@@ -428,8 +647,15 @@ int feh_load_image(Imlib_Image * im, feh_file * file)
 			file->ed = exif_data_new_from_file(tmpname);
 #endif
 		}
-		if (!opt.use_conversion_cache && ((image_source != SRC_HTTP) || !opt.keep_http))
-			unlink(tmpname);
+		if (!opt.use_conversion_cache && ((image_source != SRC_HTTP) || !opt.keep_http)) {
+#ifdef IMLIB_IMAGE_ANIMATED
+			if (anim_out && *anim_out) {
+				(*anim_out)->unlink = 1;
+				add_file_to_rm_filelist(tmpname);
+			} else
+#endif
+				unlink(tmpname);
+		}
 		// keep_http already performs an add_file_to_rm_filelist call
 		else if (opt.use_conversion_cache && !opt.keep_http)
 			// add_file_to_rm_filelist duplicates tmpname
@@ -438,6 +664,10 @@ int feh_load_image(Imlib_Image * im, feh_file * file)
 		if (!opt.use_conversion_cache)
 			free(tmpname);
 	} else if (im) {
+#ifdef IMLIB_IMAGE_ANIMATED
+		if (!err && *im && anim_out)
+			*anim_out = feh_anim_try_init(im, file->filename);
+#endif
 #ifdef HAVE_LIBEXIF
 		/*
 			* if we're called from within feh_reload_image, file->ed is already
@@ -471,44 +701,64 @@ int feh_load_image(Imlib_Image * im, feh_file * file)
 	imlib_image_set_changes_on_disk();
 
 #ifdef HAVE_LIBEXIF
-	int orientation = 0;
-	if (file->ed) {
-		ExifByteOrder byteOrder = exif_data_get_byte_order(file->ed);
-		ExifEntry *exifEntry = exif_data_get_entry(file->ed, EXIF_TAG_ORIENTATION);
-		if (exifEntry && opt.auto_rotate) {
-			orientation = exif_get_short(exifEntry->data, byteOrder);
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (!anim_out || !*anim_out)
+#endif
+	{
+		int orientation = 0;
+		if (file->ed) {
+			ExifByteOrder byteOrder = exif_data_get_byte_order(file->ed);
+			ExifEntry *exifEntry = exif_data_get_entry(file->ed, EXIF_TAG_ORIENTATION);
+			if (exifEntry && opt.auto_rotate) {
+				orientation = exif_get_short(exifEntry->data, byteOrder);
+			}
 		}
-	}
 
-	if (orientation == 2)
-		gib_imlib_image_flip_horizontal(*im);
-	else if (orientation == 3)
-		gib_imlib_image_orientate(*im, 2);
-	else if (orientation == 4)
-		gib_imlib_image_flip_vertical(*im);
-	else if (orientation == 5) {
-		gib_imlib_image_orientate(*im, 3);
-		gib_imlib_image_flip_vertical(*im);
+		if (orientation == 2)
+			gib_imlib_image_flip_horizontal(*im);
+		else if (orientation == 3)
+			gib_imlib_image_orientate(*im, 2);
+		else if (orientation == 4)
+			gib_imlib_image_flip_vertical(*im);
+		else if (orientation == 5) {
+			gib_imlib_image_orientate(*im, 3);
+			gib_imlib_image_flip_vertical(*im);
+		}
+		else if (orientation == 6)
+			gib_imlib_image_orientate(*im, 1);
+		else if (orientation == 7) {
+			gib_imlib_image_orientate(*im, 3);
+			gib_imlib_image_flip_horizontal(*im);
+		}
+		else if (orientation == 8)
+			gib_imlib_image_orientate(*im, 3);
 	}
-	else if (orientation == 6)
-		gib_imlib_image_orientate(*im, 1);
-	else if (orientation == 7) {
-		gib_imlib_image_orientate(*im, 3);
-		gib_imlib_image_flip_horizontal(*im);
-	}
-	else if (orientation == 8)
-		gib_imlib_image_orientate(*im, 3);
 #endif
 
 	D(("Loaded ok\n"));
 	return(1);
 }
 
+int feh_load_image(Imlib_Image * im, feh_file * file)
+{
+	return feh_load_image_internal(im, file, NULL);
+}
+
+#ifdef IMLIB_IMAGE_ANIMATED
+int feh_load_image_anim(Imlib_Image * im, feh_file * file, feh_anim ** anim_out)
+{
+	return feh_load_image_internal(im, file, anim_out);
+}
+#endif
+
 void feh_reload_image(winwidget w, int resize, int force_new)
 {
 	char *new_title;
 	int len;
 	Imlib_Image tmp;
+#ifdef IMLIB_IMAGE_ANIMATED
+	feh_anim *new_anim = NULL;
+#endif
 	int old_w, old_h;
 
 	if (!w->file) {
@@ -547,7 +797,11 @@ void feh_reload_image(winwidget w, int resize, int force_new)
 		gib_hash_set(conversion_cache, FEH_FILE(w->file->data)->filename, NULL);
 	}
 
+#ifdef IMLIB_IMAGE_ANIMATED
+	if ((feh_load_image_anim(&tmp, FEH_FILE(w->file->data), &new_anim)) == 0) {
+#else
 	if ((feh_load_image(&tmp, FEH_FILE(w->file->data))) == 0) {
+#endif
 		if (force_new)
 			eprintf("failed to reload image\n");
 		else {
@@ -565,6 +819,9 @@ void feh_reload_image(winwidget w, int resize, int force_new)
 		winwidget_free_image(w);
 
 	w->im = tmp;
+#ifdef IMLIB_IMAGE_ANIMATED
+	w->anim = new_anim;
+#endif
 	winwidget_reset_image(w);
 
 	w->mode = MODE_NORMAL;

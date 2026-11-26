@@ -20,11 +20,11 @@ jobs:
         xinerama: [0, 1]
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: APT
         run: sudo apt-get -y update
       - name: Install Dependencies
-        run: sudo apt-get -y install build-essential libx11-dev libxt-dev libimlib2-dev libtest-command-perl libtest-simple-perl
+        run: sudo apt-get -y install build-essential libx11-dev libimlib2-dev libpng-dev libtest-command-perl libtest-simple-perl
       - name: Install libcurl
         if: matrix.curl
         run: sudo apt-get -y install libcurl4-openssl-dev

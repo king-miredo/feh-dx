@@ -28,7 +28,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define WALLPAPER_H
 
 #include <X11/Xfuncproto.h>
-#include <X11/Intrinsic.h>	/* Xlib, Xutil, Xresource, Xfuncproto */
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/Xresource.h>
 
 #define IPC_TIMEOUT    ((char *) 1)
 #define IPC_FAKE       ((char *) 2)	/* Faked IPC */

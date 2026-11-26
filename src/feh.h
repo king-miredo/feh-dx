@@ -152,6 +152,11 @@ void init_magic(void);
 void feh_clean_exit(void);
 int feh_should_ignore_image(Imlib_Image * im);
 int feh_load_image(Imlib_Image * im, feh_file * file);
+#ifdef IMLIB_IMAGE_ANIMATED
+int feh_load_image_anim(Imlib_Image * im, feh_file * file, feh_anim ** anim_out);
+void feh_anim_free(feh_anim * a);
+int feh_anim_step(Imlib_Image canvas, feh_anim * a, double now);
+#endif
 void show_mini_usage(void);
 void slideshow_change_image(winwidget winwid, int change, int render);
 void slideshow_pause_toggle(winwidget w);

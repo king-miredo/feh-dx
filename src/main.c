@@ -141,6 +141,7 @@ int feh_main_iteration(int block)
 	fd_set fdset;
 	int count = 0;
 	double t1 = 0.0, t2 = 0.0;
+	double anim_wait = -1.0;
 	fehtimer ft;
 
 	if (window_num == 0 || sig_exit != 0)
@@ -191,6 +192,10 @@ int feh_main_iteration(int block)
 
 	feh_redraw_menus();
 
+#ifdef IMLIB_IMAGE_ANIMATED
+	anim_wait = winwidget_anim_update();
+#endif
+
 	FD_ZERO(&fdset);
 	FD_SET(xfd, &fdset);
 	if (control_via_stdin) {
@@ -208,6 +213,9 @@ int feh_main_iteration(int block)
 	ft = first_timer;
 	/* Don't do timers if we're zooming/panning/etc or if we are paused */
 	if (ft && (opt.mode == MODE_NORMAL) && !opt.paused) {
+		int timer_is_earliest = 1;
+		double wait_time;
+
 		D(("There are timers in the queue\n"));
 		if (ft->just_added) {
 			D(("The first timer has just been added\n"));
@@ -222,16 +230,24 @@ int feh_main_iteration(int block)
 			ft->in = t1;
 		}
 
+		wait_time = t1;
+		if (anim_wait >= 0.0 && anim_wait < wait_time) {
+			wait_time = anim_wait;
+			timer_is_earliest = 0;
+		}
+
 		XSync(disp, False);
-		D(("I next need to action a timer in %f seconds\n", t1));
+		D(("I next need to action a timer in %f seconds\n", wait_time));
 		/* Only do a blocking select if there's a timer due, or no events
 		   waiting */
-		if (t1 == 0.0 || (block && !XPending(disp))) {
-			tval.tv_sec = (long) t1;
-			tval.tv_usec = (long) ((t1 - ((double) tval.tv_sec)) * 1000000);
+		if (t1 == 0.0) {
+			feh_handle_timer();
+		} else if (block && !XPending(disp)) {
+			tval.tv_sec = (long) wait_time;
+			tval.tv_usec = (long) ((wait_time - ((double) tval.tv_sec)) * 1000000);
 			if (tval.tv_sec < 0)
 				tval.tv_sec = 0;
-			if (tval.tv_usec <= 1000)
+			if (tval.tv_sec == 0 && tval.tv_usec <= 1000)
 				tval.tv_usec = 1000;
 			errno = 0;
 			D(("Performing blocking select - waiting for timer or event\n"));
@@ -240,7 +256,7 @@ int feh_main_iteration(int block)
 					&& ((errno == ENOMEM) || (errno == EINVAL)
 						|| (errno == EBADF)))
 				eprintf("Connection to X display lost");
-			if (count == 0) {
+			if (count == 0 && timer_is_earliest) {
 				/* This means the timer is due to be executed. If count was > 0,
 				   that would mean an X event had woken us, we're not interested
 				   in that */
@@ -251,6 +267,28 @@ int feh_main_iteration(int block)
 			 * However, STDIN_FILENO == 0 holds as well in most cases. So we must
 			 * check control_via_stdin to avoid mistaking an X11 event for stdin.
 			 */
+			else if ((count > 0) && control_via_stdin && (FD_ISSET(STDIN_FILENO, &fdset)))
+				feh_event_handle_stdin();
+#ifdef HAVE_INOTIFY
+			else if ((count > 0) && (FD_ISSET(opt.inotify_fd, &fdset)))
+                feh_event_handle_inotify();
+#endif
+		}
+	} else if (anim_wait >= 0.0) {
+		if (block && !XPending(disp)) {
+			tval.tv_sec = (long) anim_wait;
+			tval.tv_usec = (long) ((anim_wait - ((double) tval.tv_sec)) * 1000000);
+			if (tval.tv_sec < 0)
+				tval.tv_sec = 0;
+			if (tval.tv_sec == 0 && tval.tv_usec <= 1000)
+				tval.tv_usec = 1000;
+			errno = 0;
+			D(("Performing blocking select - waiting for animation frame or event\n"));
+			count = select(fdsize, &fdset, NULL, NULL, &tval);
+			if ((count < 0)
+					&& ((errno == ENOMEM) || (errno == EINVAL)
+						|| (errno == EBADF)))
+				eprintf("Connection to X display lost");
 			else if ((count > 0) && control_via_stdin && (FD_ISSET(STDIN_FILENO, &fdset)))
 				feh_event_handle_stdin();
 #ifdef HAVE_INOTIFY

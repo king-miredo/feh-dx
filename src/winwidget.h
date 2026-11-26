@@ -73,6 +73,23 @@ enum win_type {
 	WIN_TYPE_THUMBNAIL, WIN_TYPE_THUMBNAIL_VIEWER
 };
 
+#ifdef IMLIB_IMAGE_ANIMATED
+struct __feh_anim {
+	char *file;
+	unsigned char unlink;
+	unsigned char rendering;
+	int frame;
+	int frame_count;
+	double next_time;
+	int prev_flags;
+	int prev_x;
+	int prev_y;
+	int prev_w;
+	int prev_h;
+	Imlib_Image prev_im;
+};
+#endif
+
 struct __winwidget {
 	Window win;
 	int x;
@@ -86,6 +103,9 @@ struct __winwidget {
 	enum win_type type;
 	unsigned char had_resize, full_screen;
 	Imlib_Image im;
+#ifdef IMLIB_IMAGE_ANIMATED
+	feh_anim *anim;
+#endif
 	GC gc;
 	Pixmap bg_pmap;
 	Pixmap bg_pmap_cache;
@@ -126,6 +146,11 @@ struct __winwidget {
 #ifdef HAVE_INOTIFY
 void winwidget_inotify_remove(winwidget winwid);
 void winwidget_inotify_add(winwidget winwid, feh_file * file);
+#endif
+
+#ifdef IMLIB_IMAGE_ANIMATED
+void winwidget_anim_free(winwidget w);
+double winwidget_anim_update(void);
 #endif
 
 int winwidget_loadimage(winwidget winwid, feh_file * filename);

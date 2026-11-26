@@ -375,9 +375,15 @@ void winwidget_create_window(winwidget ret, int w, int h)
 void winwidget_update_title(winwidget ret)
 {
 	char *name;
-	Atom prop_name = XInternAtom(disp, "_NET_WM_NAME", False);
-	Atom prop_icon = XInternAtom(disp, "_NET_WM_ICON_NAME", False);
-	Atom prop_utf8 = XInternAtom(disp, "UTF8_STRING", False);
+	static Atom prop_name = None;
+	static Atom prop_icon = None;
+	static Atom prop_utf8 = None;
+
+	if (prop_name == None) {
+		prop_name = XInternAtom(disp, "_NET_WM_NAME", False);
+		prop_icon = XInternAtom(disp, "_NET_WM_ICON_NAME", False);
+		prop_utf8 = XInternAtom(disp, "UTF8_STRING", False);
+	}
 
 	D(("winwid->name = %s\n", ret->name));
 	name = ret->name ? ret->name : "feh";
@@ -604,7 +610,11 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 #endif
 		if (winwid->errstr)
 			feh_draw_errstr(winwid);
-		if (winwid->file != NULL) {
+		if (winwid->file != NULL
+#ifdef IMLIB_IMAGE_ANIMATED
+				&& (!winwid->anim || !winwid->anim->rendering)
+#endif
+		   ) {
 			if (opt.title && winwid->type != WIN_TYPE_THUMBNAIL_VIEWER) {
 				char *tmp = feh_printf(opt.title, FEH_FILE(winwid->file->data), winwid, 0);
 				winwidget_rename(winwid, tmp);
@@ -730,6 +740,9 @@ void winwidget_destroy(winwidget winwid)
 		free(winwid->name);
 	if (winwid->gc)
 		XFreeGC(disp, winwid->gc);
+#ifdef IMLIB_IMAGE_ANIMATED
+	winwidget_anim_free(winwid);
+#endif
 	if (winwid->im)
 		gib_imlib_free_image_and_decache(winwid->im);
 	free(winwid);
@@ -836,13 +849,70 @@ winwidget winwidget_get_first_window_of_type(unsigned int type)
 	return(NULL);
 }
 
+#ifdef IMLIB_IMAGE_ANIMATED
+void winwidget_anim_free(winwidget w)
+{
+	if (w && w->anim) {
+		feh_anim_free(w->anim);
+		w->anim = NULL;
+	}
+}
+
+double winwidget_anim_update(void)
+{
+	int i;
+	int rendered = 0;
+	double now = 0.0;
+	double min_wait = -1.0;
+
+	if (opt.mode != MODE_NORMAL)
+		return -1.0;
+
+	for (i = 0; i < window_num; i++) {
+		winwidget w = windows[i];
+		double wait;
+
+		if (!w->anim || !w->visible || w->caption_entry)
+			continue;
+		if (now == 0.0)
+			now = feh_get_time();
+		if (now >= w->anim->next_time) {
+			if (feh_anim_step(w->im, w->anim, now)) {
+				w->anim->rendering = 1;
+				winwidget_render_image(w, 0, 0);
+				w->anim->rendering = 0;
+				rendered = 1;
+			} else {
+				winwidget_anim_free(w);
+				continue;
+			}
+		}
+		wait = w->anim->next_time - now;
+		if (wait < 0.0)
+			wait = 0.0;
+		if (min_wait < 0.0 || wait < min_wait)
+			min_wait = wait;
+	}
+
+	if (rendered)
+		XFlush(disp);
+
+	return min_wait;
+}
+#endif
+
 int winwidget_loadimage(winwidget winwid, feh_file * file)
 {
 	D(("filename %s\n", file->filename));
 #ifdef HAVE_INOTIFY
     winwidget_inotify_remove(winwid);
 #endif
+#ifdef IMLIB_IMAGE_ANIMATED
+    winwidget_anim_free(winwid);
+    int res = feh_load_image_anim(&(winwid->im), file, &(winwid->anim));
+#else
     int res = feh_load_image(&(winwid->im), file);
+#endif
 #ifdef HAVE_INOTIFY
     if (res) {
         winwidget_inotify_add(winwid, file);
@@ -1056,31 +1126,40 @@ void winwidget_rename(winwidget winwid, char *newname)
 {
 	/* newname == NULL -> update current title */
 	char *p_str;
+	char *oldname = winwid->name;
+	char *nextname;
+	int changed;
 
 	if (newname == NULL)
-		newname = estrdup(winwid->name ? winwid->name : "");
-	if (winwid->name)
-		free(winwid->name);
+		newname = oldname ? oldname : "";
 
-	winwid->name = emalloc(strlen(newname) + 10);
-	strcpy(winwid->name, newname);
+	nextname = emalloc(strlen(newname) + 10);
+	strcpy(nextname, newname);
 
-	if (strlen(winwid->name) > 9)
-		p_str = winwid->name + strlen(winwid->name) - 9;
+	if (strlen(nextname) > 9)
+		p_str = nextname + strlen(nextname) - 9;
 	else
-		p_str = winwid->name;
+		p_str = nextname;
 
 	if (opt.paused && strcmp(p_str, " [Paused]") != 0)
-		strcat(winwid->name, " [Paused]");
+		strcat(nextname, " [Paused]");
 	else if (!opt.paused && strcmp(p_str, " [Paused]") == 0)
 		*p_str = '\0';
 
-	winwidget_update_title(winwid);
+	changed = (!oldname || strcmp(oldname, nextname) != 0);
+	free(oldname);
+	winwid->name = nextname;
+
+	if (changed)
+		winwidget_update_title(winwid);
 	return;
 }
 
 void winwidget_free_image(winwidget w)
 {
+#ifdef IMLIB_IMAGE_ANIMATED
+	winwidget_anim_free(w);
+#endif
 	if (w->im) {
 		gib_imlib_free_image(w->im);
 	}
