@@ -46,6 +46,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <netdb.h>
 
 #include <locale.h>
+#include <fcntl.h>
 
 #ifdef HAVE_LIBCURL
 #include <curl/curl.h>
@@ -60,6 +61,105 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 magic_t magic = NULL;
 #endif
+
+int feh_clipboard_write_with_cmd(char *const argv[], const char *data, size_t len)
+{
+	int pipefd[2];
+	pid_t pid;
+	ssize_t wr = 0;
+	size_t off = 0;
+	int status = 0;
+
+	if (pipe(pipefd) == -1)
+		return 0;
+	pid = fork();
+	if (pid == -1) {
+		close(pipefd[0]);
+		close(pipefd[1]);
+		return 0;
+	}
+	if (pid == 0) {
+		close(pipefd[1]);
+		if (dup2(pipefd[0], STDIN_FILENO) == -1)
+			_exit(127);
+		close(pipefd[0]);
+		execvp(argv[0], argv);
+		_exit(127);
+	}
+	close(pipefd[0]);
+	while (off < len) {
+		wr = write(pipefd[1], data + off, len - off);
+		if (wr <= 0)
+			break;
+		off += (size_t) wr;
+	}
+	close(pipefd[1]);
+	if (waitpid(pid, &status, 0) == -1)
+		return 0;
+	return (off == len) && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+int feh_clipboard_set_text(const char *text)
+{
+	char *wl[] = {"wl-copy", NULL};
+	char *xclip[] = {"xclip", "-selection", "clipboard", "-in", NULL};
+	char *xsel[] = {"xsel", "--clipboard", "--input", NULL};
+	size_t len = text ? strlen(text) : 0;
+
+	if (!text)
+		return 0;
+	if (feh_clipboard_write_with_cmd(wl, text, len))
+		return 1;
+	if (feh_clipboard_write_with_cmd(xclip, text, len))
+		return 1;
+	if (feh_clipboard_write_with_cmd(xsel, text, len))
+		return 1;
+	return 0;
+}
+
+int feh_clipboard_set_image(Imlib_Image im)
+{
+	char *tmp = NULL;
+	char *argv_png[] = {"xclip", "-selection", "clipboard", "-t", "image/png", "-i", NULL, NULL};
+	int ok = 0;
+	struct stat st;
+
+	if (!im)
+		return 0;
+
+	tmp = feh_unique_filename("/tmp/", "feh-clipboard.png");
+	if (!tmp)
+		return 0;
+	imlib_context_set_image(im);
+	imlib_image_set_format("png");
+	imlib_save_image(tmp);
+
+	/* Try wl-copy (reads PNG bytes from stdin) */
+	{
+		int fd = open(tmp, O_RDONLY);
+		if (fd >= 0) {
+			if (fstat(fd, &st) == 0 && st.st_size >= 0) {
+				char *buf = emalloc((size_t) st.st_size);
+				ssize_t n = read(fd, buf, (size_t) st.st_size);
+				if (n == (ssize_t) st.st_size) {
+					char *wl[] = {"wl-copy", "-t", "image/png", NULL};
+					ok = feh_clipboard_write_with_cmd(wl, buf, (size_t) n);
+				}
+				free(buf);
+			}
+			close(fd);
+		}
+	}
+	if (!ok) {
+		argv_png[6] = tmp;
+		ok = feh_clipboard_write_with_cmd(argv_png, "", 0);
+	}
+
+	unlink(tmp);
+	free(tmp);
+	return ok;
+}
+
 
 Display *disp = NULL;
 Visual *vis = NULL;
@@ -127,7 +227,7 @@ void init_imlib_fonts(void)
 {
 	/* Set up the font stuff */
 	imlib_add_path_to_font_path(".");
-	imlib_add_path_to_font_path(PREFIX "/share/feh/fonts");
+	imlib_add_path_to_font_path(PREFIX "/share/feh-dx/fonts");
 
 	return;
 }

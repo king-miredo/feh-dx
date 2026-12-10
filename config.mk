@@ -1,5 +1,5 @@
-PACKAGE ?= feh
-VERSION ?= ${shell git describe --dirty 2>/dev/null || echo 3.13.1-reloaded}
+PACKAGE ?= feh-dx
+VERSION ?= ${shell git describe --dirty 2>/dev/null || echo 3.13.1-dx}
 
 app ?= 0
 curl ?= 1
@@ -27,10 +27,10 @@ endif
 main_dir = ${DESTDIR}${PREFIX}
 man_dir = ${main_dir}/share/man
 bin_dir = ${main_dir}/bin
-doc_dir = ${main_dir}/share/doc/feh
-image_dir = ${main_dir}/share/feh/images
-font_dir ?= ${main_dir}/share/feh/fonts
-example_dir = ${main_dir}/share/doc/feh/examples
+doc_dir = ${main_dir}/share/doc/feh-dx
+image_dir = ${main_dir}/share/feh-dx/images
+font_dir ?= ${main_dir}/share/feh-dx/fonts
+example_dir = ${main_dir}/share/doc/feh-dx/examples
 desktop_dir = ${main_dir}/share/applications
 icon_dir = ${ICON_PREFIX}/hicolor
 48_icon_dir = ${icon_dir}/48x48/apps

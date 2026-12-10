@@ -16,15 +16,17 @@ OPTIONS
                            (this is the default)
  -z, --randomize           Randomize the filelist
  --no-jump-on-resort       Don't jump to the first image when the filelist
-                           is resorted
+                           is resorted (feh-dx default; kept for compatibility)
  -g, --geometry WxH[+X+Y]  Limit the window size to DIMENSION[+OFFSET]
  -f, --filelist FILE       Load/save images from/to the FILE filelist
  -|, --start-at FILENAME   Start at FILENAME in the filelist
+                           (feh-dx: default when a single local file arg is given)
  -p, --preload             Remove unloadable files from the internal filelist
                            before attempting to display anything
  -., --scale-down          Automatically scale down images to fit screen size
  -F, --fullscreen          Make the window full screen
  -Z, --auto-zoom           Zoom picture to screen size in fullscreen/geom mode
+                           (feh-dx: fit-to-window zoom is on by default)
      --zoom PERCENT        Zooms images by a PERCENT, when in full screen
                            mode or when window geometry is fixed. If combined
                            with --auto-zoom, zooming will be limited to the
@@ -85,12 +87,14 @@ OPTIONS
                            fill the whole background, but the images' aspect
                            ratio may not be preserved
      --bg-tile FILE        Set FILE as tiled desktop background
-     --no-fehbg            Do not write a ~/.fehbg file
+     --no-feh-dxbg         Do not write a ~/.feh-dxbg file
+                           (also accepts --no-fehbg for compatibility)
  -C, --fontpath PATH       Specify an extra directory to look in for fonts,
                            can be used multiple times to add multiple paths.
  -M, --menu-font FONT      Use FONT for the font in menus.
  -B, --image-bg STYLE      Set background for transparent images and the like.
                            Accepted values: default, checks, or a XColor (eg. #428bdd)
+                           (feh-dx default checks: #111111/#444444)
      --xinerama-index I    Assumee that I is the active xinerama screen
  -N, --no-menus            Don't load or show any menus.
      --no-xinerama         Disable Xinerama support

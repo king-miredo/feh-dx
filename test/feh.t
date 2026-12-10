@@ -6,7 +6,7 @@ use Test::Command tests => 73;
 
 $ENV{HOME} = 'test';
 
-my $feh         = "src/feh";
+my $feh         = "src/${feh_name}";
 my $images_ok   = 'test/ok/gif test/ok/jpg test/ok/png test/ok/pnm';
 my $images_fail = 'test/fail/gif test/fail/jpg test/fail/png test/fail/pnm';
 my $images      = "${images_ok} ${images_fail}";

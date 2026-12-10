@@ -154,7 +154,7 @@ void init_keyevents(void) {
 	feh_set_kb("scroll_down_page" , 8, XK_Down , 0, 0          , 0, 0);
 	feh_set_kb("scroll_up_page" , 8, XK_Up   , 0, 0          , 0, 0);
 	feh_set_kb("prev_img"  , 0, XK_Left      , 0, XK_p         , 0, XK_BackSpace);
-	feh_set_kb("next_img"  , 0, XK_Right     , 0, XK_n         , 0, XK_space);
+	feh_set_kb("next_img"  , 0, XK_Right     , 0, XK_n         , 0, 0);
 	feh_set_kb("jump_back" , 0, XK_Page_Up   , 0, XK_KP_Page_Up, 0, 0);
 	feh_set_kb("jump_fwd"  , 0, XK_Page_Down , 0, XK_KP_Page_Down,0,0);
 	feh_set_kb("prev_dir"  , 0, XK_bracketleft, 0, 0           , 0, 0);
@@ -176,10 +176,12 @@ void init_keyevents(void) {
 	feh_set_kb("action_7"  , 0, XK_7         , 0, XK_KP_7      , 0, 0);
 	feh_set_kb("action_8"  , 0, XK_8         , 0, XK_KP_8      , 0, 0);
 	feh_set_kb("action_9"  , 0, XK_9         , 0, XK_KP_9      , 0, 0);
-	feh_set_kb("zoom_in"   , 0, XK_Up        , 0, XK_KP_Add    , 0, 0);
-	feh_set_kb("zoom_out"  , 0, XK_Down      , 0, XK_KP_Subtract,0, 0);
+	/* feh-dx: Up/Down rotate on screen; -/= zoom */
+	feh_set_kb("zoom_in"   , 0, XK_equal     , 0, XK_KP_Add    , 0, XK_plus);
+	feh_set_kb("zoom_out"  , 0, XK_minus     , 0, XK_KP_Subtract,0, 0);
 	feh_set_kb("zoom_default" , 0, XK_KP_Multiply, 0, XK_asterisk,0, 0);
-	feh_set_kb("zoom_fit"  , 0, XK_KP_Divide , 0, XK_slash     , 0, 0);
+	/* feh-dx: Space toggles fit-to-window / 100% */
+	feh_set_kb("zoom_fit"  , 0, XK_space     , 0, XK_KP_Divide , 0, XK_slash);
 	feh_set_kb("zoom_fill" , 0, XK_exclam    , 0, 0            , 0, 0);
 	feh_set_kb("size_to_image" , 0, XK_w      , 0, 0            , 0, 0);
 	feh_set_kb("render"    , 0, XK_KP_Begin  , 0, XK_R         , 0, 0);
@@ -199,12 +201,12 @@ void init_keyevents(void) {
 	feh_set_kb("reload_image" , 0, XK_r, 0, 0, 0, 0);
 	feh_set_kb("save_image" , 0, XK_s, 0, 0, 0, 0);
 	feh_set_kb("save_filelist" , 0, XK_L, 0, 0, 0, 0);
-	feh_set_kb("orient_1" , 0, XK_greater, 0, 0, 0, 0);
-	feh_set_kb("orient_3" , 0, XK_less, 0, 0, 0, 0);
+	feh_set_kb("orient_1" , 0, XK_Up, 0, XK_greater, 0, 0);
+	feh_set_kb("orient_3" , 0, XK_Down, 0, XK_less, 0, 0);
 	feh_set_kb("flip" , 0, XK_underscore, 0, 0, 0, 0);
 	feh_set_kb("mirror" , 0, XK_bar, 0, 0, 0, 0);
-	feh_set_kb("reload_minus" , 0, XK_minus, 0, 0, 0, 0);
-	feh_set_kb("reload_plus" , 0, XK_plus, 0, 0, 0, 0);
+	feh_set_kb("reload_minus" , 0, 0, 0, 0, 0, 0);
+	feh_set_kb("reload_plus" , 0, 0, 0, 0, 0, 0);
 	feh_set_kb("toggle_keep_vp" , 0, XK_k, 0, 0, 0, 0);
 	feh_set_kb("toggle_fixed_geometry" , 0, XK_g, 0, 0, 0, 0);
 	feh_set_kb("pan" , 0, 0, 0, 0, 0, 0);
@@ -216,9 +218,9 @@ void init_keyevents(void) {
 	confhome = getenv("XDG_CONFIG_HOME");
 
 	if (confhome)
-		confpath = estrjoin("/", confhome, "feh/keys", NULL);
+		confpath = estrjoin("/", confhome, "feh-dx/keys", NULL);
 	else if (home)
-		confpath = estrjoin("/", home, ".config/feh/keys", NULL);
+		confpath = estrjoin("/", home, ".config/feh-dx/keys", NULL);
 	else
 		return;
 
@@ -226,7 +228,7 @@ void init_keyevents(void) {
 
 	free(confpath);
 
-	if (!conf && ((conf = fopen("/etc/feh/keys", "r")) == NULL))
+	if (!conf && ((conf = fopen("/etc/feh-dx/keys", "r")) == NULL))
 		return;
 
 	while (fgets(line, sizeof(line), conf)) {
@@ -661,7 +663,18 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		winwidget_render_image(winwid, 0, 0);
 	}
 	else if (feh_is_kp(EVENT_zoom_fit, state, keysym, button)) {
-		feh_calc_needed_zoom(&winwid->zoom, winwid->im_w, winwid->im_h, winwid->w, winwid->h);
+		double fit_zoom = 1.0;
+		int save_zoom_mode = opt.zoom_mode;
+
+		/* feh-dx: spacebar behavior - fit whole image; if already fit, toggle to 100% */
+		opt.zoom_mode = ZOOM_MODE_MAX;
+		feh_calc_needed_zoom(&fit_zoom, winwid->im_w, winwid->im_h, winwid->w, winwid->h);
+		opt.zoom_mode = save_zoom_mode;
+
+		if (fabs(winwid->zoom - fit_zoom) < 0.001)
+			winwid->zoom = 1.0;
+		else
+			winwid->zoom = fit_zoom;
 		winwidget_center_image(winwid);
 		winwidget_render_image(winwid, 0, 0);
 	}
@@ -791,20 +804,44 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 				curr_screen = xinerama_screen = opt.xinerama_index;
 		}
 #endif				/* HAVE_LIBXINERAMA */
-		winwid->full_screen = !winwid->full_screen;
-		winwidget_destroy_xwin(winwid);
-		winwidget_create_window(winwid, winwid->im_w, winwid->im_h);
-		winwidget_render_image(winwid, 1, 0);
-		winwidget_show(winwid);
-#ifdef HAVE_LIBXINERAMA
-		/* if we have xinerama and we're using it, then full screen the window
-		 * on the head that the window was active on */
-		if (winwid->full_screen == TRUE && opt.xinerama && xinerama_screens) {
-			xinerama_screen = curr_screen;
-			winwidget_move(winwid,
-					xinerama_screens[curr_screen].x_org, xinerama_screens[curr_screen].y_org);
+		if (!winwid->full_screen) {
+			winwid->old_w = winwid->w;
+			winwid->old_h = winwid->h;
+			winwid->old_x = winwid->x;
+			winwid->old_y = winwid->y;
 		}
+		{
+			int was_full = winwid->full_screen;
+			int restore_w = (was_full && winwid->old_w > 0) ? winwid->old_w : winwid->im_w;
+			int restore_h = (was_full && winwid->old_h > 0) ? winwid->old_h : winwid->im_h;
+			int restore_x = winwid->old_x;
+			int restore_y = winwid->old_y;
+
+			winwid->full_screen = !winwid->full_screen;
+			winwidget_destroy_xwin(winwid);
+			winwidget_create_window(winwid,
+				winwid->full_screen ? winwid->im_w : restore_w,
+				winwid->full_screen ? winwid->im_h : restore_h);
+
+			if (!winwid->full_screen && (winwid->old_w > 0 || winwid->old_h > 0)) {
+				/* feh-dx: restore previous windowed size/position when leaving fullscreen */
+				if (restore_w > 0 && restore_h > 0)
+					winwidget_resize(winwid, restore_w, restore_h, 1);
+				winwidget_move(winwid, restore_x, restore_y);
+			}
+
+			winwidget_render_image(winwid, 1, 0);
+			winwidget_show(winwid);
+#ifdef HAVE_LIBXINERAMA
+			/* if we have xinerama and we're using it, then full screen the window
+			 * on the head that the window was active on */
+			if (winwid->full_screen == TRUE && opt.xinerama && xinerama_screens) {
+				xinerama_screen = curr_screen;
+				winwidget_move(winwid,
+						xinerama_screens[curr_screen].x_org, xinerama_screens[curr_screen].y_org);
+			}
 #endif				/* HAVE_LIBXINERAMA */
+		}
 	}
 	else if (feh_is_kp(EVENT_reload_plus, state, keysym, button)){
 		if (opt.reload < SLIDESHOW_RELOAD_MAX)

@@ -56,6 +56,10 @@ static winwidget winwidget_allocate(void)
 	ret->full_screen = 0;
 	ret->im_w = 0;
 	ret->im_h = 0;
+	ret->old_x = 0;
+	ret->old_y = 0;
+	ret->old_w = 0;
+	ret->old_h = 0;
 	ret->im_angle = 0;
 	ret->bg_pmap = 0;
 	ret->bg_pmap_cache = 0;
@@ -107,10 +111,16 @@ winwidget winwidget_create_from_image(Imlib_Image im, char type)
 
 	if (opt.full_screen && (type != WIN_TYPE_THUMBNAIL)) {
 		ret->full_screen = True;
+	} else if (opt.geom_flags) {
+		/* use requested geometry as-is */
 	} else if (opt.default_zoom) {
 		ret->zoom = 0.01 * opt.default_zoom;
 		ret->w *= ret->zoom;
 		ret->h *= ret->zoom;
+	} else if (type != WIN_TYPE_THUMBNAIL) {
+		/* feh-dx: default initial window to 75% of screen, centered */
+		ret->w = (scr->width * 3) / 4;
+		ret->h = (scr->height * 3) / 4;
 	}
 	winwidget_create_window(ret, ret->w, ret->h);
 	winwidget_render_image(ret, 1, 0);
@@ -141,10 +151,16 @@ winwidget winwidget_create_from_file(gib_list * list, char type)
 		D(("image is %dx%d pixels, format %s\n", ret->w, ret->h, gib_imlib_image_format(ret->im)));
 		if (opt.full_screen) {
 			ret->full_screen = True;
+		} else if (opt.geom_flags) {
+			/* use requested geometry as-is */
 		} else if (opt.default_zoom) {
 			ret->zoom = 0.01 * opt.default_zoom;
 			ret->w *= ret->zoom;
 			ret->h *= ret->zoom;
+		} else if (type != WIN_TYPE_THUMBNAIL) {
+			/* feh-dx: default initial window to 75% of screen, centered */
+			ret->w = (scr->width * 3) / 4;
+			ret->h = (scr->height * 3) / 4;
 		}
 		winwidget_create_window(ret, ret->w, ret->h);
 		winwidget_render_image(ret, 1, 0);
@@ -199,6 +215,8 @@ void winwidget_create_window(winwidget ret, int w, int h)
 			} else {
 				x = opt.geom_x;
 			}
+		} else {
+			x = (scr->width - w) / 2; /* feh-dx: center by default */
 		}
 		if (opt.geom_flags & YValue) {
 			if (opt.geom_flags & YNegative) {
@@ -206,6 +224,8 @@ void winwidget_create_window(winwidget ret, int w, int h)
 			} else {
 				y = opt.geom_y;
 			}
+		} else {
+			y = (scr->height - h) / 2; /* feh-dx: center by default */
 		}
 	} else if (opt.screen_clip) {
 		if (w > scr->width)
@@ -221,6 +241,22 @@ void winwidget_create_window(winwidget ret, int w, int h)
 				h = xinerama_screens[xinerama_screen].height;
 		}
 #endif				/* HAVE_LIBXINERAMA */
+	}
+
+	/* feh-dx: center initial non-fullscreen/non-geometry windows (75% default) */
+	if (!ret->full_screen && !(opt.geom_flags & (XValue | YValue))) {
+		x = (scr->width - w) / 2;
+		y = (scr->height - h) / 2;
+#ifdef HAVE_LIBXINERAMA
+		if (opt.xinerama && xinerama_screens) {
+			x = xinerama_screens[xinerama_screen].x_org +
+				((int)xinerama_screens[xinerama_screen].width - w) / 2;
+			y = xinerama_screens[xinerama_screen].y_org +
+				((int)xinerama_screens[xinerama_screen].height - h) / 2;
+		}
+#endif
+		if (x < 0) x = 0;
+		if (y < 0) y = 0;
 	}
 
 	if (opt.paused) {
@@ -337,8 +373,8 @@ void winwidget_create_window(winwidget ret, int w, int h)
 	XSetWMProtocols(disp, ret->win, &wmDeleteWindow, 1);
 	winwidget_update_title(ret);
 	xch = XAllocClassHint();
-	xch->res_name = "feh";
-	xch->res_class = opt.x11_class ? opt.x11_class : "feh";
+	xch->res_name = "feh-dx";
+	xch->res_class = opt.x11_class ? opt.x11_class : "feh-dx";
 	XSetClassHint(disp, ret->win, xch);
 	XFree(xch);
 
@@ -356,7 +392,7 @@ void winwidget_create_window(winwidget ret, int w, int h)
 		winwidget_set_pointer(ret, 0);
 
 	/* set the icon name property */
-	XSetIconName(disp, ret->win, "feh");
+	XSetIconName(disp, ret->win, "feh-dx");
 	/* set the command hint */
 	XSetCommand(disp, ret->win, cmdargv, cmdargc);
 
@@ -386,7 +422,7 @@ void winwidget_update_title(winwidget ret)
 	}
 
 	D(("winwid->name = %s\n", ret->name));
-	name = ret->name ? ret->name : "feh";
+	name = ret->name ? ret->name : "feh-dx";
 	XStoreName(disp, ret->win, name);
 	XSetIconName(disp, ret->win, name);
 
@@ -474,10 +510,16 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 		if (opt.default_zoom) {
 			winwid->zoom = 0.01 * opt.default_zoom;
 			winwidget_resize(winwid, winwid->im_w * winwid->zoom, winwid->im_h * winwid->zoom, 0);
-		} else {
+			winwidget_reset_image(winwid);
+		} else if (!opt.geom_flags && !opt.zoom_mode) {
+			/* legacy: fit window to image when no explicit sizing mode */
 			winwidget_resize(winwid, winwid->im_w, winwid->im_h, 0);
+			winwidget_reset_image(winwid);
+		} else {
+			/* feh-dx: keep window size; image will be fit/zoomed to viewport */
+			if (winwid->zoom == 0.0)
+				winwid->zoom = 1.0;
 		}
-		winwidget_reset_image(winwid);
 	}
 
 	D(("winwidget_render_image resize %d force_alias %d im %dx%d\n",
@@ -495,10 +537,12 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 		winwid->zoom = opt.default_zoom ? (0.01 * opt.default_zoom) : 1.0;
 
 		if ((opt.scale_down || (winwid->full_screen && !opt.default_zoom))
-				&& winwid->zoom > required_zoom)
+				&& !opt.zoom_mode && winwid->zoom > required_zoom)
 			winwid->zoom = required_zoom;
-		else if ((opt.zoom_mode && required_zoom > 1)
-				&& (!opt.default_zoom || required_zoom < winwid->zoom))
+		else if (opt.zoom_mode && !opt.default_zoom)
+			/* feh-dx: fit whole image to window (up/down) by default; FILL mode crops via calc */
+			winwid->zoom = required_zoom;
+		else if (opt.zoom_mode && opt.default_zoom && required_zoom < winwid->zoom)
 			winwid->zoom = required_zoom;
 
 		if (opt.offset_flags & XValue) {
@@ -683,9 +727,10 @@ Pixmap feh_create_checks(void)
 			eprintf("Unable to create a teeny weeny imlib image. I detect problems");
 
 		if (!opt.image_bg || !strcmp(opt.image_bg, "default") || !strcmp(opt.image_bg, "checks")) {
-			gib_imlib_image_fill_rectangle(checks, 0, 0, 16, 16, 144, 144, 144, 255);
-			gib_imlib_image_fill_rectangle(checks, 0, 0,  8,  8, 100, 100, 100, 255);
-			gib_imlib_image_fill_rectangle(checks, 8, 8,  8,  8, 100, 100, 100, 255);
+			/* feh-dx: darker default checkerboard (#111111 / #444444) */
+			gib_imlib_image_fill_rectangle(checks, 0, 0, 16, 16, 0x44, 0x44, 0x44, 255);
+			gib_imlib_image_fill_rectangle(checks, 0, 0,  8,  8, 0x11, 0x11, 0x11, 255);
+			gib_imlib_image_fill_rectangle(checks, 8, 8,  8,  8, 0x11, 0x11, 0x11, 255);
 		} else {
 			XColor color;
 			Colormap cmap = DefaultColormap(disp, DefaultScreen(disp));

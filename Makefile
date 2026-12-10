@@ -27,8 +27,8 @@ install: $(addprefix install-, ${INSTALL_TARGETS})
 install-man: man/feh.1
 	@echo installing manuals to ${man_dir}
 	@mkdir -p ${man_dir}/man1
-	@cp man/feh.1 ${man_dir}/man1
-	@chmod 644 ${man_dir}/man1/feh.1
+	@cp man/feh.1 ${man_dir}/man1/feh-dx.1
+	@chmod 644 ${man_dir}/man1/feh-dx.1
 
 install-doc: AUTHORS ChangeLog README.md TODO
 	@echo installing docs to ${doc_dir}
@@ -37,12 +37,12 @@ install-doc: AUTHORS ChangeLog README.md TODO
 	@chmod 644 ${doc_dir}/AUTHORS ${doc_dir}/ChangeLog ${doc_dir}/README.md \
 		${doc_dir}/TODO
 
-install-bin: src/feh
+install-bin: src/feh-dx
 	@echo installing executables to ${bin_dir}
 	@mkdir -p ${bin_dir}
-	@cp src/feh ${bin_dir}/feh.tmp
-	@mv ${bin_dir}/feh.tmp ${bin_dir}/feh
-	@chmod 755 ${bin_dir}/feh
+	@cp src/feh-dx ${bin_dir}/feh-dx.tmp
+	@mv ${bin_dir}/feh-dx.tmp ${bin_dir}/feh-dx
+	@chmod 755 ${bin_dir}/feh-dx
 
 install-font:
 	@echo installing fonts to ${font_dir}
@@ -61,12 +61,12 @@ install-img:
 install-icon:
 	@echo installing icon to ${48_icon_dir}
 	@mkdir -p ${48_icon_dir}
-	@cp share/images/feh.png ${48_icon_dir}
-	@chmod 644 ${48_icon_dir}/feh.png
+	@cp share/images/feh.png ${48_icon_dir}/feh-dx.png
+	@chmod 644 ${48_icon_dir}/feh-dx.png
 	@echo installing icon to ${scalable_icon_dir}
 	@mkdir -p ${scalable_icon_dir}
-	@cp share/images/feh.svg ${scalable_icon_dir}
-	@chmod 644 ${scalable_icon_dir}/feh.svg
+	@cp share/images/feh.svg ${scalable_icon_dir}/feh-dx.svg
+	@chmod 644 ${scalable_icon_dir}/feh-dx.svg
 	@if test "${app}" = 1 && which gtk-update-icon-cache > /dev/null 2>&1; then \
 		gtk-update-icon-cache ${icon_dir}; \
 	fi
@@ -80,15 +80,22 @@ install-examples:
 install-applications: share/applications/feh.desktop
 	@echo installing desktop file to ${desktop_dir}
 	@mkdir -p ${desktop_dir}
-	@cp share/applications/feh.desktop ${desktop_dir}
-	@chmod 644 ${desktop_dir}/feh.desktop
+	@cp share/applications/feh.desktop ${desktop_dir}/feh-dx.desktop
+	@chmod 644 ${desktop_dir}/feh-dx.desktop
 
 
 uninstall:
 	rm -f ${man_dir}/man1/feh.1
+	rm -f ${man_dir}/man1/feh-dx.1
 	rm -rf ${doc_dir}
-	rm -f ${bin_dir}/feh
 	rm -f ${desktop_dir}/feh.desktop
+	rm -f ${desktop_dir}/feh-dx.desktop
+	rm -f ${48_icon_dir}/feh.png
+	rm -f ${48_icon_dir}/feh-dx.png
+	rm -f ${scalable_icon_dir}/feh.svg
+	rm -f ${scalable_icon_dir}/feh-dx.svg
+	rm -f ${bin_dir}/feh
+	rm -f ${bin_dir}/feh-dx
 	rm -rf ${font_dir}
 	rm -rf ${image_dir}
 	@if test -e ${48_icon_dir}/feh.png; then \

@@ -1,12 +1,12 @@
 .Dd $DATE$
-.Dt FEH 1
+.Dt FEH-DX 1
 .Os
 .
 .
 .Sh NAME
 .
-.Nm feh
-.Nd image viewer and cataloguer
+.Nm feh-dx
+.Nd image viewer and cataloguer (feh-dx fork)
 .
 .
 .Sh SYNOPSIS
@@ -65,12 +65,26 @@ and image captions.
 .Nm
 can be controlled by configurable keyboard and mouse shortcuts, terminal
 input and signals.
+When a single local file argument is given,
+.Nm
+loads files from that file's directory and starts at the given file
+.Pq like Cm \-\-start\-at No by default .
 When no file arguments or filelists are specified and
 .Cm \-\-start\-at
 is not used,
 .Nm
 displays all files in the current directory.
 .
+.Pp
+.
+Compared to classic
+.Xr feh 1 ,
+.Nm
+defaults to a 75% screen-sized centered window, fits images to the window
+.Pq preserving aspect ratio, no cropping ,
+uses scrollwheel-to-zoom mouse behavior, keeps the current file selected
+when changing sort mode, and provides menu actions to copy the current image
+or its path to the clipboard.
 .Pp
 .
 EXIF tags are supported either using exiv2 / exifgrep via
@@ -288,6 +302,14 @@ currently cannot detect this at runtime.
 .
 Zoom pictures to screen size in fullscreen / fixed geometry mode.
 .
+.Pp
+.
+.Nm feh-dx
+defaults to fit-to-window zoom (whole image visible, preserving aspect ratio,
+no cropping) for normal viewing windows as well. Use
+.Cm \-\-zoom Ar fill
+for crop-to-fill behavior.
+
 .It Cm \-x , \-\-borderless
 .
 Create borderless windows.
@@ -516,7 +538,7 @@ Note that some shells treat the hash symbol as a special character, so you
 may need to quote or escape it for the XColor code to work.
 .
 In windowed mode, the default is checks
-.Pq a checkered background so transparent image parts are easy to see .
+.Pq a checkered background; feh-dx uses #111111 and #444444 .
 In fullscreen and background setting mode,
 .Cm checks
 is not accepted and the default is black.
@@ -1017,14 +1039,14 @@ zooming will be limited to the specified
 Specifying
 .Cm max
 is like setting
-.Cm \-\-auto\-zoom ,
-using
+.Cm \-\-auto\-zoom
+.Pq fit the whole image inside the window, preserving aspect ratio, without cropping .
+Using
 .Cm fill
 makes
 .Nm
-zoom the image like the
-.Cm \-\-bg\-fill
-mode.
+zoom the image to fill the window while preserving aspect ratio
+.Pq edges may be cropped .
 .
 .It Cm \-\-zoom\-step Ar percent
 .
@@ -1181,17 +1203,17 @@ In many desktop environments,
 .Nm
 can also be used as a background setter.
 Unless you pass the
-.Cm \-\-no\-fehbg
+.Cm \-\-no\-feh-dxbg
 option, it will write a script to set the current background to
-.Pa \[ti]/.fehbg .
+.Pa \[ti]/.feh-dxbg .
 So to have your background restored every time you start X, you can add
-.Qq \[ti]/.fehbg &
+.Qq \[ti]/.feh-dxbg &
 to your X startup script
 .Pq such as Pa \[ti]/.xinitrc .
 Note that the commandline written to
-.Pa \[ti]/.fehbg
+.Pa \[ti]/.feh-dxbg
 always includes the
-.Cm \-\-no\-fehbg
+.Cm \-\-no\-feh-dxbg
 option to ensure that it is not inadvertently changed by differences in
 X11 screen layout or similar.
 .
@@ -1278,10 +1300,10 @@ Tile
 .Pq repeat
 the image in case it is too small for the screen
 .
-.It Cm \-\-no\-fehbg
+.It Cm \-\-no\-feh\-dxbg , Cm \-\-no\-fehbg
 .
 Do not write a
-.Pa \[ti]/.fehbg
+.Pa \[ti]/.feh-dxbg
 file
 .
 .El
@@ -1433,13 +1455,13 @@ for key bindings and
 .Pa buttons
 for mouse button bindings.
 It will try to read them from
-.Pa $XDG_CONFIG_HOME/feh/ ,
+.Pa $XDG_CONFIG_HOME/feh-dx/ ,
 which
 .Pq when XDG_CONFIG_HOME is unset
 defaults to
-.Pa \[ti]/.config/feh/ .
+.Pa \[ti]/.config/feh-dx/ .
 If the files are not found in that directory, it will also try
-.Pa /etc/feh/ .
+.Pa /etc/feh-dx/ .
 .Pp
 All config files treat lines starting with a
 .Qq #
@@ -1449,7 +1471,7 @@ Comments at the end of a line are not supported.
 .
 .Sh THEMES CONFIG SYNTAX
 .
-.Pa .config/feh/themes
+.Pa .config/feh-dx/themes
 allows the naming of option groups, called themes.
 .
 .Pp
@@ -1522,7 +1544,7 @@ Command line options always override theme options.
 .
 .Sh KEYS CONFIG SYNTAX
 .
-.Pa .config/feh/keys
+.Pa .config/feh-dx/keys
 defines key bindings.
 It has entries of the form
 .Qq Ar action Op Ar key1 Op Ar key2 Op Ar key3 .
@@ -1681,7 +1703,7 @@ Use the arrow keys and return to select items, and
 .Aq escape
 to close the menu.
 .
-.It n , Ao space Ac , Ao Right Ac Bq next_img
+.It n , Ao Right Ac Bq next_img
 .
 Show next image.
 Selects the next image in thumbnail mode.
@@ -1738,15 +1760,19 @@ a directory name in the current filelist.
 Use --sort dirname if you would like to ensure that all images in a directory
 are grouped together.
 .
-.It < , > Bq orient_3 , orient_1
+.It Ao Up Ac , < Bq orient_1
 .
-rotate the image 90 degrees (counter)clockwise.
+Rotate the image 90 degrees clockwise (on screen).
+.
+.It Ao Down Ac , > Bq orient_3
+.
+Rotate the image 90 degrees counterclockwise (on screen).
 .
 .Pp
 .
 When
 .Cm \-\-edit
-is used, this also rotates the image in the underlying file.
+is used, these also rotate the image in the underlying file.
 Rotation is lossless, but may create artifacts in some image corners when
 used with JPEG images.
 Rotating in the reverse direction will make them go away.
@@ -1809,11 +1835,13 @@ Go backward ~5% of the filelist
 .
 .It + Bq reload_plus
 .
-Increase reload delay by 1 second
+Increase reload delay by 1 second (unbound by default in
+.Nm ; configurable via keys config)
 .
 .It \- Bq reload_minus
 .
-Decrease reload delay by 1 second
+Decrease reload delay by 1 second (unbound by default in
+.Nm ; configurable via keys config)
 .
 .It Ao Delete Ac Bq remove
 .
@@ -1862,11 +1890,11 @@ Scroll down by one page
 Anti-alias the image.
 Opens the currently selected image in thumbnail mode.
 .
-.It Ao keypad + Ac , Ao Up Ac Bq zoom_in
+.It Ao keypad + Ac , = , + Bq zoom_in
 .
 Zoom in
 .
-.It Ao keypad \- Ac , Ao Down Ac Bq zoom_out
+.It Ao keypad \- Ac , \- Bq zoom_out
 .
 Zoom out
 .
@@ -1874,9 +1902,12 @@ Zoom out
 .
 Zoom to 100%
 .
-.It /, Ao keypad / Ac Bq zoom_fit
+.It Ao space Ac , / , Ao keypad / Ac Bq zoom_fit
 .
-Zoom to fit the window size
+Zoom to fit the window size.
+In
+.Nm ,
+pressing this again when already at fit zoom toggles to 100%.
 .
 .It ! Bq zoom_fill
 .
@@ -1922,7 +1953,7 @@ Select highlighted menu item
 .
 .Sh BUTTONS CONFIG SYNTAX
 .
-.Pa .config/feh/buttons .
+.Pa .config/feh-dx/buttons .
 This works like the keys config file: the entries are of the form
 .Qq Ar action Op Ar binding .
 .
@@ -2017,7 +2048,8 @@ Zoom out
 .
 .Sh MOUSE ACTIONS
 .
-Default Bindings:
+Default Bindings
+.Pq Nm feh-dx :
 When viewing an image, mouse button 1 pans the image
 .Pq moves it around
 or, when only clicked, moves to the next image
@@ -2030,6 +2062,9 @@ Mouse button 2 zooms
 to restore zoom to 100%
 .Pc
 and mouse button 3 opens the menu.
+.
+The scroll wheel zooms in/out by default.
+Hold Ctrl and use the scroll wheel to switch to previous/next image.
 .
 .Pp
 .
@@ -2054,6 +2089,14 @@ will be continued at the previous zoom level.
 The zoom will always happen so that the pixel on which you entered the zoom mode
 remains stationary.
 So, to enlarge a specific part of an image, click the zoom button on that part.
+.
+.Pp
+.
+The on-screen image rotation keys
+.Pq Up/Down
+rotate the displayed image only; they do not modify the file unless
+.Cm \-\-edit
+is enabled.
 .
 .
 .Sh SIGNALS

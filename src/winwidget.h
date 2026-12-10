@@ -98,6 +98,11 @@ struct __winwidget {
 	int h;
 	int im_w;
 	int im_h;
+	/* feh-dx: remember windowed geometry when toggling fullscreen */
+	int old_x;
+	int old_y;
+	int old_w;
+	int old_h;
 	int force_aliasing;
 	double im_angle;
 	enum win_type type;

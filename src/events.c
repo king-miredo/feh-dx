@@ -111,11 +111,14 @@ void init_buttonbindings(void)
 	FILE *conf = NULL;
 	int read = 0;
 
+	/* feh-dx: scrollwheel zooms by default; use Ctrl+scroll for image navigation */
 	feh_set_bb(EVENT_pan,         0, 1);
 	feh_set_bb(EVENT_zoom,        0, 2);
 	feh_set_bb(EVENT_toggle_menu, 0, 3);
-	feh_set_bb(EVENT_prev_img,    0, 4);
-	feh_set_bb(EVENT_next_img,    0, 5);
+	feh_set_bb(EVENT_zoom_in,     0, 4);
+	feh_set_bb(EVENT_zoom_out,    0, 5);
+	feh_set_bb(EVENT_prev_img,    4, 4);
+	feh_set_bb(EVENT_next_img,    4, 5);
 	feh_set_bb(EVENT_blur,        4, 1);
 	feh_set_bb(EVENT_rotate,      4, 2);
 
@@ -123,9 +126,9 @@ void init_buttonbindings(void)
 	confhome = getenv("XDG_CONFIG_HOME");
 
 	if (confhome)
-		confpath = estrjoin("/", confhome, "feh/buttons", NULL);
+		confpath = estrjoin("/", confhome, "feh-dx/buttons", NULL);
 	else if (home)
-		confpath = estrjoin("/", home, ".config/feh/buttons", NULL);
+		confpath = estrjoin("/", home, ".config/feh-dx/buttons", NULL);
 	else
 		return;
 
@@ -133,7 +136,7 @@ void init_buttonbindings(void)
 
 	free(confpath);
 
-	if (!conf && ((conf = fopen("/etc/feh/buttons", "r")) == NULL))
+	if (!conf && ((conf = fopen("/etc/feh-dx/buttons", "r")) == NULL))
 		return;
 
 	while (fgets(line, sizeof(line), conf)) {

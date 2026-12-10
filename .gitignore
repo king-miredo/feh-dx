@@ -3,6 +3,7 @@
 /src/*.o
 /src/*.inc
 /src/feh
+/src/feh-dx
 /man/*.1
 *~
 core

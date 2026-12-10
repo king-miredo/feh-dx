@@ -20,7 +20,8 @@ SKIP: {
 		skip( 'mandoc not installed', 1 );
 	}
 
-	for my $file ('feh') {
+	my $feh_name = $ENV{'PACKAGE'} || 'feh';
+	for my $file ($feh_name) {
 		qx{mandoc -Tlint -Werror man/${file}.1};
 		is( $?, 0, "${file}.1: Valid mdoc syntax" );
 	}

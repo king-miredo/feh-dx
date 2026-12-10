@@ -52,7 +52,8 @@ void init_parse_options(int argc, char **argv)
 	opt.display = 1;
 	opt.aspect = 1;
 	opt.use_conversion_cache = 1;
-	opt.jump_on_resort = 1;
+	opt.jump_on_resort = 0;        /* feh-dx: stay on same file when resorting */
+	opt.zoom_mode = ZOOM_MODE_MAX; /* feh-dx: fit image to window by default (up/down) */
 #ifdef HAVE_INOTIFY
 	opt.auto_reload = 1;
 #endif				/* HAVE_INOTIFY */
@@ -149,7 +150,6 @@ static void feh_load_options_for_theme(char *theme)
 	FILE *fp = NULL;
 	char *home = getenv("HOME");
 	char *rcpath = NULL;
-	char *oldrcpath = NULL;
 	char *confbase = getenv("XDG_CONFIG_HOME");
 	// s, s1 and s2 must always have identical size
 	char s[1024], s1[1024], s2[1024];
@@ -157,29 +157,19 @@ static void feh_load_options_for_theme(char *theme)
 	int bspos;
 
 	if (confbase)
-		rcpath = estrjoin("/", confbase, "feh/themes", NULL);
+		rcpath = estrjoin("/", confbase, "feh-dx/themes", NULL);
 	else if (home)
-		rcpath = estrjoin("/", home, ".config/feh/themes", NULL);
+		rcpath = estrjoin("/", home, ".config/feh-dx/themes", NULL);
 	else {
 		weprintf("You have no HOME, cannot read configuration");
 		return;
 	}
 
-	oldrcpath = estrjoin("/", home, ".fehrc", NULL);
-
 	fp = fopen(rcpath, "r");
 
 	free(rcpath);
 
-	if (!fp && ((fp = fopen(oldrcpath, "r")) != NULL))
-		weprintf("The theme config file was moved from ~/.fehrc to "
-			"~/.config/feh/themes. Run\n"
-			"    mkdir -p ~/.config/feh; mv ~/.fehrc ~/.config/feh/themes\n"
-			"to fix this.");
-
-	free(oldrcpath);
-
-	if (!fp && ((fp = fopen("/etc/feh/themes", "r")) == NULL))
+	if (!fp && ((fp = fopen("/etc/feh-dx/themes", "r")) == NULL))
 		return;
 
 	/* Oooh. We have an options file :) */
@@ -437,6 +427,7 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 		{"tap-zones"     , 0, 0, OPTION_tap_zones},
 		{"force-aliasing", 0, 0, OPTION_force_aliasing},
 		{"no-fehbg"      , 0, 0, OPTION_no_fehbg},
+		{"no-feh-dxbg"   , 0, 0, OPTION_no_fehdxbg},
 		{"keep-zoom-vp"  , 0, 0, OPTION_keep_zoom_vp},
 		{"scroll-step"   , 1, 0, OPTION_scroll_step},
 		{"xinerama-index", 1, 0, OPTION_xinerama_index},
@@ -806,6 +797,7 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 			opt.force_aliasing = 1;
 			break;
 		case OPTION_no_fehbg:
+		case OPTION_no_fehdxbg:
 			opt.no_fehbg = 1;
 			break;
 		case OPTION_keep_zoom_vp:
@@ -882,6 +874,29 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 
 	/* Now the leftovers, which must be files */
 	if (optind < argc) {
+		/* feh-dx: make --start-at behavior the default for a single local file argument.
+		 * This loads the containing directory and starts at the specified file. */
+		if (finalrun && !opt.start_list_at && !opt.filelistfile && !opt.bgmode
+				&& (argc - optind == 1) && !path_is_url(argv[optind])) {
+			struct stat st;
+			if ((stat(argv[optind], &st) == 0) && !S_ISDIR(st.st_mode)) {
+				char *arg = argv[optind++];
+				char *tmp = estrdup(arg);
+				char *slash = strrchr(tmp, '/');
+				opt.start_list_at = estrdup(arg);
+				if (slash) {
+					if (slash == tmp) {
+						add_file_to_filelist_recursively("/", FILELIST_FIRST);
+					} else {
+						*slash = '\0';
+						add_file_to_filelist_recursively(tmp, FILELIST_FIRST);
+					}
+				} else {
+					add_file_to_filelist_recursively(".", FILELIST_FIRST);
+				}
+				free(tmp);
+			}
+		}
 		while (optind < argc) {
 			if (opt.reload)
 				original_file_items = gib_list_add_front(original_file_items, estrdup(argv[optind]));

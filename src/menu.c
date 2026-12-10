@@ -30,6 +30,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "winwidget.h"
 #include "filelist.h"
 #include "options.h"
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <sys/wait.h>
 
 Window menu_cover = 0;
 feh_menu *menu_root = NULL;
@@ -83,7 +86,9 @@ enum {
 	CB_EDIT_MIRROR,
 	CB_EDIT_FLIP,
 	CB_OPT_AUTO_ZOOM,
-	CB_OPT_KEEP_ZOOM_VP
+	CB_OPT_KEEP_ZOOM_VP,
+	CB_COPY_IMAGE,
+	CB_COPY_PATH
 };
 
 feh_menu *feh_menu_new(void)
@@ -136,7 +141,7 @@ feh_menu *feh_menu_new(void)
 	menus = l;
 
 	if (!bg) {
-		feh_load_image_char(&bg, PREFIX "/share/feh/images/menubg_default.png");
+		feh_load_image_char(&bg, PREFIX "/share/feh-dx/images/menubg_default.png");
 		if (bg) {
 			border.left = border.right = border.top = border.bottom
 				= 4;
@@ -918,6 +923,8 @@ void feh_menu_init_main(void)
 	feh_menu_add_entry(m, "Reload", NULL, CB_RELOAD, 0, NULL);
 	feh_menu_add_entry(m, "Save Image", NULL, CB_SAVE_IMAGE, 0, NULL);
 	feh_menu_add_entry(m, "Save List", NULL, CB_SAVE_FILELIST, 0, NULL);
+	feh_menu_add_entry(m, "Copy Image to Clipboard", NULL, CB_COPY_IMAGE, 0, NULL);
+	feh_menu_add_entry(m, "Copy Image Path", NULL, CB_COPY_PATH, 0, NULL);
 	if (opt.edit) {
 		feh_menu_add_entry(m, "Edit in Place", "EDIT", 0, 0, NULL);
 	}
@@ -1074,6 +1081,8 @@ void feh_menu_init_single_win(void)
 	feh_menu_add_entry(m, "Reload", NULL, CB_RELOAD, 0, NULL);
 	feh_menu_add_entry(m, "Save Image", NULL, CB_SAVE_IMAGE, 0, NULL);
 	feh_menu_add_entry(m, "Save List", NULL, CB_SAVE_FILELIST, 0, NULL);
+	feh_menu_add_entry(m, "Copy Image to Clipboard", NULL, CB_COPY_IMAGE, 0, NULL);
+	feh_menu_add_entry(m, "Copy Image Path", NULL, CB_COPY_PATH, 0, NULL);
 	feh_menu_add_entry(m, "Edit in Place", "EDIT", 0, 0, NULL);
 	feh_menu_add_entry(m, "Background", "BACKGROUND", 0, 0, NULL);
 	if (opt.multiwindow || opt.slideshow) {
@@ -1111,6 +1120,8 @@ void feh_menu_init_thumbnail_win(void)
 	feh_menu_add_entry(m, "Resize Window", NULL, CB_FIT, 0, NULL);
 	feh_menu_add_entry(m, "Save Image", NULL, CB_SAVE_IMAGE, 0, NULL);
 	feh_menu_add_entry(m, "Save List", NULL, CB_SAVE_FILELIST, 0, NULL);
+	feh_menu_add_entry(m, "Copy Image to Clipboard", NULL, CB_COPY_IMAGE, 0, NULL);
+	feh_menu_add_entry(m, "Copy Image Path", NULL, CB_COPY_PATH, 0, NULL);
 	feh_menu_add_entry(m, "Background", "BACKGROUND", 0, 0, NULL);
 	feh_menu_add_entry(menu_thumbnail_win, NULL, NULL, 0, 0, NULL);
 	mi = feh_menu_add_entry(menu_thumbnail_win, "Options", "OPTIONS", 0, 0, NULL);
@@ -1140,6 +1151,8 @@ void feh_menu_init_thumbnail_viewer(void)
 	feh_menu_add_entry(m, "Reload", NULL, CB_RELOAD, 0, NULL);
 	feh_menu_add_entry(m, "Save Image", NULL, CB_SAVE_IMAGE, 0, NULL);
 	feh_menu_add_entry(m, "Save List", NULL, CB_SAVE_FILELIST, 0, NULL);
+	feh_menu_add_entry(m, "Copy Image to Clipboard", NULL, CB_COPY_IMAGE, 0, NULL);
+	feh_menu_add_entry(m, "Copy Image Path", NULL, CB_COPY_PATH, 0, NULL);
 	feh_menu_add_entry(m, "Edit in Place", "EDIT", 0, 0, NULL);
 	feh_menu_add_entry(m, "Background", "BACKGROUND", 0, 0, NULL);
 	feh_menu_add_entry(m, NULL, NULL, 0, 0, NULL);
@@ -1163,6 +1176,8 @@ void feh_menu_init_thumbnail_viewer(void)
 void feh_menu_cb_opt_fullscreen(feh_menu * m, feh_menu_item * i)
 {
 	int curr_screen = 0;
+	int restore_w, restore_h, restore_x, restore_y;
+	int was_full = m->fehwin->full_screen;
 
 	MENU_ITEM_TOGGLE(i);
 	if (MENU_ITEM_IS_ON(i))
@@ -1170,18 +1185,25 @@ void feh_menu_cb_opt_fullscreen(feh_menu * m, feh_menu_item * i)
 	else
 		m->fehwin->full_screen = FALSE;
 
+	if (m->fehwin->full_screen) {
+		m->fehwin->old_w = m->fehwin->w;
+		m->fehwin->old_h = m->fehwin->h;
+		m->fehwin->old_x = m->fehwin->x;
+		m->fehwin->old_y = m->fehwin->y;
+	}
+
 #ifdef HAVE_LIBXINERAMA
 	if (opt.xinerama && xinerama_screens) {
-		int i, rect[4];
+		int i2, rect[4];
 
 		winwidget_get_geometry(m->fehwin, rect);
-		for (i = 0; i < num_xinerama_screens; i++) {
+		for (i2 = 0; i2 < num_xinerama_screens; i2++) {
 			xinerama_screen = 0;
 			if (XY_IN_RECT(rect[0], rect[1],
-				       xinerama_screens[i].x_org,
-				       xinerama_screens[i].y_org,
-				       xinerama_screens[i].width, xinerama_screens[i].height)) {
-				curr_screen = xinerama_screen = i;
+				       xinerama_screens[i2].x_org,
+				       xinerama_screens[i2].y_org,
+				       xinerama_screens[i2].width, xinerama_screens[i2].height)) {
+				curr_screen = xinerama_screen = i2;
 				break;
 			}
 
@@ -1191,8 +1213,22 @@ void feh_menu_cb_opt_fullscreen(feh_menu * m, feh_menu_item * i)
 	}
 #endif				/* HAVE_LIBXINERAMA */
 
+	restore_w = (was_full && m->fehwin->old_w > 0) ? m->fehwin->old_w : m->fehwin->im_w;
+	restore_h = (was_full && m->fehwin->old_h > 0) ? m->fehwin->old_h : m->fehwin->im_h;
+	restore_x = m->fehwin->old_x;
+	restore_y = m->fehwin->old_y;
+
 	winwidget_destroy_xwin(m->fehwin);
-	winwidget_create_window(m->fehwin, m->fehwin->im_w, m->fehwin->im_h);
+	winwidget_create_window(m->fehwin,
+		m->fehwin->full_screen ? m->fehwin->im_w : restore_w,
+		m->fehwin->full_screen ? m->fehwin->im_h : restore_h);
+
+	if (!m->fehwin->full_screen && (m->fehwin->old_w > 0 || m->fehwin->old_h > 0)) {
+		/* restore previous windowed position/size (feh-dx) */
+		if (restore_w > 0 && restore_h > 0)
+			winwidget_resize(m->fehwin, restore_w, restore_h, 1);
+		winwidget_move(m->fehwin, restore_x, restore_y);
+	}
 
 	winwidget_render_image(m->fehwin, 1, 0);
 	winwidget_show(m->fehwin);
@@ -1325,6 +1361,19 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 			break;
 		case CB_SAVE_FILELIST:
 			feh_save_filelist();
+			break;
+		case CB_COPY_IMAGE:
+			if (m->fehwin && m->fehwin->im) {
+				if (!feh_clipboard_set_image(m->fehwin->im))
+					weprintf("Failed to copy image to clipboard (need wl-copy or xclip)");
+			}
+			break;
+		case CB_COPY_PATH:
+			if (m->fehwin && m->fehwin->file && m->fehwin->file->data) {
+				char *p = FEH_FILE(m->fehwin->file->data)->filename;
+				if (!feh_clipboard_set_text(p))
+					weprintf("Failed to copy image path to clipboard (need wl-copy, xclip, or xsel)");
+			}
 			break;
 		case CB_OPT_DRAW_FILENAME:
 			MENU_ITEM_TOGGLE(i);

@@ -268,14 +268,14 @@ void feh_wm_gen_bg_script(char* fil, int centered, int scaled, int filled, int u
 	else
 		exec_method = cmdargv[0];
 
-	path = estrjoin("/", home, ".fehbg", NULL);
+	path = estrjoin("/", home, ".feh-dxbg", NULL);
 
 	if ((fp = fopen(path, "w")) == NULL) {
 		weprintf("Can't write to %s", path);
 	} else {
 		fputs("#!/bin/sh\n", fp);
 		fputs(exec_method, fp);
-		fputs(" --no-fehbg --bg-", fp);
+		fputs(" --no-feh-dxbg --bg-", fp);
 		if (centered)
 			fputs("center", fp);
 		else if (scaled)
