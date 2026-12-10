@@ -1854,36 +1854,42 @@ Remove current file from filelist and delete it
 .It Ao keypad Left Ac , Ao Ctrl+Left Ac Bq scroll_left
 .
 Scroll to the left
+.Pq fine scroll; feh-dx keeps current scaling mode
 .
 .It Ao keypad Right Ac , Ao Ctrl+Right Ac Bq scroll_right
 .
 Scroll to the right
+.Pq fine scroll; feh-dx keeps current scaling mode
 .
 .It Ao keypad up Ac , Ao Ctrl+Up Ac Bq scroll_up
 .
 Scroll up
+.Pq fine scroll; feh-dx keeps current scaling mode
 .
 .It Ao keypad Down Ac , Ao Ctrl+Down Ac Bq scroll_down
 .
-Scroll down.
-Note that the scroll keys work without anti-aliasing for performance reasons;
-hit the render key after scrolling to anti-alias the image.
-.
+Scroll down
+.Pq fine scroll; feh-dx keeps current scaling mode
+ .
 .It Aq Alt+Left Bq scroll_left_page
 .
 Scroll to the left by one page
+.Pq coarse scroll; feh-dx keeps current scaling mode
 .
 .It Aq Alt+Right Bq scroll_right_page
 .
 Scroll to the right by one page
+.Pq coarse scroll; feh-dx keeps current scaling mode
 .
 .It Aq Alt+Up Bq scroll_up_page
 .
 Scroll up by one page
+.Pq coarse scroll; feh-dx keeps current scaling mode
 .
 .It Aq Alt+Down Bq scroll_down_page
 .
 Scroll down by one page
+.Pq coarse scroll; feh-dx keeps current scaling mode
 .
 .It R, Ao keypad begin Ac Bq render
 .
@@ -1909,6 +1915,12 @@ In
 .Nm ,
 pressing this again when already at fit zoom toggles to 100%.
 .
+.Pp
+.
+The right-click menu also provides a
+.Qq Smooth Scaling
+toggle (persisted for the current session across images).
+
 .It ! Bq zoom_fill
 .
 Zoom to fill the window size like
@@ -2075,11 +2087,9 @@ Ctrl+Button 2 rotates the image around the center point.
 .Pp
 .
 A note about pan and zoom modes:
-In pan mode, if you reach a window border but haven't yet panned to the end of
-the image,
-.Nm
-will warp your cursor to the opposite border so you can continue panning.
-.
+.Nm feh-dx
+does not wrap the mouse pointer at window borders while panning.
+
 .Pp
 .
 When clicking the zoom button and immediately releasing it, the image will be

@@ -105,6 +105,10 @@ struct __winwidget {
 	int old_h;
 	int force_aliasing;
 	double im_angle;
+	/* feh-dx: view transforms (persist across animated frames) */
+	unsigned char orient; /* 0,1,2,3 => 0/90/180/270 */
+	unsigned char flip;   /* vertical flip */
+	unsigned char mirror; /* horizontal flip */
 	enum win_type type;
 	unsigned char had_resize, full_screen;
 	Imlib_Image im;

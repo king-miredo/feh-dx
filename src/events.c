@@ -615,39 +615,7 @@ static void feh_event_handle_MotionNotify(XEvent * ev)
 				winwid->im_w, winwid->click_offset_x, ev->xmotion.x,
 				ev->xmotion.y));
 
-			/* XWarpPointer generates a MotionNotify event which we will
-			 * parse. Since that event would undo the effect of the pointer
-			 * warp, we need to change the click_offset to compensate this.
-			 */
-			if ((winwid->w - ev->xmotion.x <= 1) && (winwid->im_x < 0))
-			{
-				XWarpPointer(disp, None, winwid->win, 0, 0, 0, 0, 3,
-					ev->xmotion.y);
-				winwid->click_offset_x -= winwid->w - 4;
-			}
-			// TODO needlessly warps for certain zoom levels
-			else if ((ev->xmotion.x <= 1) && (winwid->im_x >
-					(winwid->w - winwid->im_w * winwid->zoom)))
-			{
-				XWarpPointer(disp, None, winwid->win, 0, 0, 0, 0,
-					winwid->w - 4, ev->xmotion.y);
-				winwid->click_offset_x += winwid->w - 4;
-			}
-			else if ((winwid->h - ev->xmotion.y <= 1)
-					&& (winwid->im_y < 0))
-			{
-				XWarpPointer(disp, None, winwid->win, 0, 0, 0, 0,
-					ev->xmotion.x, 3);
-				winwid->click_offset_y -= winwid->h - 4;
-			}
-			// TODO needlessly warps for certain zoomlevels
-			else if ((ev->xmotion.y <= 1) && (winwid->im_y >
-					(winwid->h - winwid->im_h * winwid->zoom)))
-			{
-				XWarpPointer(disp, None, winwid->win, 0, 0, 0, 0,
-					ev->xmotion.x, winwid->h - 4);
-				winwid->click_offset_y += winwid->h - 4;
-			}
+			/* feh-dx: mouse wrapping disabled (breaks on XWayland and is confusing). */
 
 			if ((winwid->im_x != orig_x)
 					|| (winwid->im_y != orig_y))

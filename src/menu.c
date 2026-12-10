@@ -87,6 +87,7 @@ enum {
 	CB_EDIT_FLIP,
 	CB_OPT_AUTO_ZOOM,
 	CB_OPT_KEEP_ZOOM_VP,
+	CB_OPT_ALIASING,
 	CB_COPY_IMAGE,
 	CB_COPY_PATH
 };
@@ -502,7 +503,7 @@ void feh_menu_slide_all_menus_relative(int dx, int dy)
 				feh_menu_move(m->menu, m->menu->x + stepx, m->menu->y + stepy);
 
 		}
-		XWarpPointer(disp, None, None, 0, 0, 0, 0, stepx, stepy);
+		/* feh-dx: no XWarpPointer here (broken on XWayland) */
 	}
 	return;
 }
@@ -1426,6 +1427,12 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 			else
 				opt.keep_zoom_vp = 0;
 			break;
+		case CB_OPT_ALIASING:
+			MENU_ITEM_TOGGLE(i);
+			/* Toggle shows "Smooth Scaling" enabled => force_aliasing off */
+			opt.force_aliasing = MENU_ITEM_IS_ON(i) ? 0 : 1;
+			winwidget_rerender_all(0);
+			break;
 	}
 	return;
 }
@@ -1483,6 +1490,8 @@ static feh_menu *feh_menu_func_gen_options(feh_menu * m)
 				CB_OPT_FULLSCREEN, 0, NULL, m->fehwin->full_screen);
 	feh_menu_add_toggle_entry(mm, "Keep viewport zoom & pos", NULL,
 				CB_OPT_KEEP_ZOOM_VP, 0, NULL, opt.keep_zoom_vp);
+	feh_menu_add_toggle_entry(mm, "Smooth Scaling", NULL,
+				CB_OPT_ALIASING, 0, NULL, !opt.force_aliasing);
 
 	feh_menu_add_entry(mm, NULL, NULL, 0, 0, NULL);
 

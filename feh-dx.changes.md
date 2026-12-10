@@ -87,3 +87,9 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 ## Build/install fixes
 - Fixed `make install` target dependency (`install-bin` now depends on `src/feh-dx`, not `src/feh`).
 - Stopped building/copying a `feh` binary; tests now invoke the package binary name (`src/${PACKAGE}` / `src/feh-dx`).
+
+## Round 3 behavior tweaks
+- Disabled mouse pointer wrapping during panning (XWarpPointer edge wrap removed) to avoid XWayland jump/teleport issues.
+- Fine scrolling (Ctrl+arrow) and coarse/page scrolling (Alt+arrow) now keep the current scaling mode (no forced nearest-neighbor).
+- Fixed animated GIF/animated image rotation: view rotation/flip is applied at render time so it persists across animated frames (instead of being overwritten by the next frame).
+- Added Options menu toggle: **Smooth Scaling** (global for session, persists across images). `toggle_aliasing` key now applies globally to all windows.

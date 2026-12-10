@@ -621,15 +621,53 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 	D(("sx: %4d sy: %4d sw: %4d sh: %4d dx: %4d dy: %4d dw: %4d dh: %4d zoom: %f\n",
 	   sx, sy, sw, sh, dx, dy, dw, dh, winwid->zoom));
 
-	if ((winwid->zoom != 1.0 || winwid->has_rotated) && !force_alias && !winwid->force_aliasing)
+	/* feh-dx: global scaling mode (menu/option) persists across images */
+	winwid->force_aliasing = opt.force_aliasing;
+	if ((winwid->zoom != 1.0 || winwid->has_rotated || winwid->orient || winwid->flip || winwid->mirror)
+			&& !force_alias && !opt.force_aliasing)
 		antialias = 1;
 
-	D(("winwidget_render(): winwid->im_angle = %f\n", winwid->im_angle));
-	if (winwid->has_rotated)
+	D(("winwidget_render(): angle=%f orient=%u flip=%u mirror=%u\n",
+	   winwid->im_angle, winwid->orient, winwid->flip, winwid->mirror));
+	if (winwid->has_rotated) {
+		/* interactive arbitrary-angle rotation (drag mode) */
 		gib_imlib_render_image_part_on_drawable_at_size_with_rotation
 			(winwid->bg_pmap, winwid->im, sx, sy, sw, sh, dx, dy, dw, dh,
 			winwid->im_angle, 1, 1, antialias);
-	else
+	} else if (winwid->orient || winwid->flip || winwid->mirror) {
+		/* feh-dx: apply view transforms at render time so animated frames stay transformed.
+		 * Clone the full source frame, transform it to display orientation, then render
+		 * the requested region. (winwid->im_w/im_h are kept as effective/display dims.) */
+		Imlib_Image src;
+		imlib_context_set_image(winwid->im);
+		src = imlib_clone_image();
+		if (src) {
+			imlib_context_set_image(src);
+			if (winwid->mirror)
+				imlib_image_flip_horizontal();
+			if (winwid->flip)
+				imlib_image_flip_vertical();
+			if (winwid->orient)
+				imlib_image_orientate(winwid->orient);
+			gib_imlib_render_image_part_on_drawable_at_size(winwid->bg_pmap,
+								src,
+								sx, sy, sw,
+								sh, dx, dy,
+								dw, dh, 1,
+								gib_imlib_image_has_alpha(src),
+								antialias);
+			imlib_context_set_image(src);
+			imlib_free_image();
+		} else {
+			gib_imlib_render_image_part_on_drawable_at_size(winwid->bg_pmap,
+								winwid->im,
+								sx, sy, sw,
+								sh, dx, dy,
+								dw, dh, 1,
+								gib_imlib_image_has_alpha(winwid->im),
+								antialias);
+		}
+	} else
 		gib_imlib_render_image_part_on_drawable_at_size(winwid->bg_pmap,
 								winwid->im,
 								sx, sy, sw,
@@ -1239,6 +1277,9 @@ void winwidget_reset_image(winwidget winwid)
 	}
 	winwid->im_angle = 0.0;
 	winwid->has_rotated = 0;
+	winwid->orient = 0;
+	winwid->flip = 0;
+	winwid->mirror = 0;
 	return;
 }
 

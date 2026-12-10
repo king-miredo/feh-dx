@@ -1924,21 +1924,32 @@ void feh_edit_inplace(winwidget w, int op)
 		return;
 
 	if (!opt.edit) {
-		imlib_context_set_image(w->im);
-		if (op == INPLACE_EDIT_FLIP)
-			imlib_image_flip_vertical();
-		else if (op == INPLACE_EDIT_MIRROR)
-			imlib_image_flip_horizontal();
-		else {
-			imlib_image_orientate(op);
-			if(op != 2) {
+		/* feh-dx: view-only transform (applied at render time, so animated frames stay transformed) */
+		if (op == INPLACE_EDIT_FLIP) {
+			w->flip = !w->flip;
+		} else if (op == INPLACE_EDIT_MIRROR) {
+			w->mirror = !w->mirror;
+		} else {
+			unsigned char old_orient = w->orient % 4;
+			unsigned char op_norm = op % 4;
+			unsigned char new_orient = (unsigned char)((w->orient + op_norm) % 4);
+			unsigned char flip = w->flip;
+			unsigned char mirror = w->mirror;
+			w->orient = new_orient;
+			if ((old_orient % 2) != (w->orient % 2)) {
+				/* swap displayed dimensions and reset placement/zoom for sane fit */
 				tmp = w->im_w;
 				w->im_w = w->im_h;
 				w->im_h = tmp;
-			}
-			if (FEH_FILE(w->file->data)->info) {
-				FEH_FILE(w->file->data)->info->width = w->im_w;
-				FEH_FILE(w->file->data)->info->height = w->im_h;
+				if (FEH_FILE(w->file->data)->info) {
+					FEH_FILE(w->file->data)->info->width = w->im_w;
+					FEH_FILE(w->file->data)->info->height = w->im_h;
+				}
+				winwidget_reset_image(w);
+				/* preserve view transform across reset */
+				w->orient = new_orient;
+				w->flip = flip;
+				w->mirror = mirror;
 			}
 		}
 		winwidget_render_image(w, 1, 0);
