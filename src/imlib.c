@@ -135,7 +135,14 @@ int feh_clipboard_set_image(Imlib_Image im)
 	if (!tmpdir || !*tmpdir)
 		tmpdir = "/tmp";
 	{
-		char *dir = estrjoin("/", tmpdir, NULL);
+		size_t dlen = strlen(tmpdir);
+		char *dir;
+
+		/* feh_unique_filename() requires a trailing slash. */
+		if (tmpdir[dlen - 1] == '/')
+			dir = estrdup(tmpdir);
+		else
+			dir = estrjoin("", tmpdir, "/", NULL);
 		tmp = feh_unique_filename(dir, "feh-clipboard.png");
 		free(dir);
 	}

@@ -836,6 +836,12 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 
 			winwidget_render_image(winwid, 1, 0);
 			winwidget_show(winwid);
+
+			if (!winwid->full_screen && winwid->old_w > 0) {
+				/* Some window managers ignore pre-map moves and place the
+				 * window themselves; move once more after it is mapped. */
+				winwidget_move(winwid, restore_x, restore_y);
+			}
 #ifdef HAVE_LIBXINERAMA
 			/* if we have xinerama and we're using it, then full screen the window
 			 * on the head that the window was active on */

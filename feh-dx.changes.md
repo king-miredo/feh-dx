@@ -105,3 +105,21 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 - **Cleanup**: fixed `test/feh.t` `use strict` compile error, renamed the man source to `man/feh-dx.pre` so `test/mandoc.t` checks the page that is actually built, fixed a stray `.` in the man page and the stale mousewheel binding table, removed a misindented `else if`, and silenced the pre-existing `op_value` truncation warning.
 - **X11 test scripts** now invoke `feh-dx`, expect `feh-dx` titles, use `.feh-dxbg`, and pass `--no-dir-expand` where single-file behavior is assumed.
 - Note: the screenshot-baseline X11 tests (`test/feh-scr-i.t`) need their reference images regenerated for the new 75% default window and scroll/rotation defaults.
+
+## Round 5 fixes (smoke-test findings)
+
+- **Fullscreen exit now restores the window position reliably.**
+  - `winwidget_move()` always issues the move and now also sends EWMH
+    `_NET_MOVERESIZE_WINDOW` with `StaticGravity`, so `x`/`y` refer to the
+    client area.  Some window managers (notably KWin on Wayland/XWayland)
+    treat plain `XMoveWindow` coordinates as frame coordinates and offset the
+    window by its titlebar height; this affected the saved position.
+  - `winwidget_show()` now waits for `MapNotify` instead of returning on the
+    first `StructureNotify` event (which could be a `ConfigureNotify`).
+  - The fullscreen keybinding and menu action re-apply the saved position
+    after the window has been mapped.
+- **Clipboard image copy fixed.**  When `$TMPDIR` was set without a trailing
+  slash, the temporary path was built as e.g. `/tmpfeh_...png`, so saving the
+  PNG failed and the menu reported that no clipboard helper was available.
+  The temporary directory now gets a trailing slash before calling
+  `feh_unique_filename()`.  Verified with `wl-copy` under KWin/Wayland.

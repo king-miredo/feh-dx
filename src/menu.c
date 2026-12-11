@@ -1237,6 +1237,12 @@ void feh_menu_cb_opt_fullscreen(feh_menu * m, feh_menu_item * i)
 	winwidget_render_image(m->fehwin, 1, 0);
 	winwidget_show(m->fehwin);
 
+	if (!m->fehwin->full_screen && m->fehwin->old_w > 0) {
+		/* Some window managers ignore pre-map moves and place the window
+		 * themselves; move once more after it is mapped. */
+		winwidget_move(m->fehwin, restore_x, restore_y);
+	}
+
 #ifdef HAVE_LIBXINERAMA
 	/* if we have xinerama and we're using it, then full screen the window
 	 * on the head that the window was active on */

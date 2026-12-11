@@ -1047,18 +1047,20 @@ void winwidget_show(winwidget winwid)
 
 		/* wait for the window to map */
 		D(("Waiting for window to map\n"));
-		XMaskEvent(disp, StructureNotifyMask, &ev);
-		winwidget_get_geometry(winwid, NULL);
-
 		/* Unfortunately, StructureNotifyMask does not only mask
-		 * the events of type MapNotify (which we want to mask here)
+		 * the events of type MapNotify (which we want to wait for)
 		 * but also such of type ConfigureNotify (and others, see
 		 * https://tronche.com/gui/x/xlib/events/processing-overview.html),
-		 * which should be handled, especially on tiling wm's. To
-		 * remedy this, the handler is executed explicitly:
+		 * which should be handled, especially on tiling wm's.  Keep
+		 * processing events until the window has actually been mapped,
+		 * so callers can rely on the window being viewable afterwards.
 		 */
-		if (ev.type == ConfigureNotify)
-			feh_event_handle_ConfigureNotify(&ev);
+		do {
+			XMaskEvent(disp, StructureNotifyMask, &ev);
+			if (ev.type == ConfigureNotify)
+				feh_event_handle_ConfigureNotify(&ev);
+		} while (ev.type != MapNotify);
+		winwidget_get_geometry(winwid, NULL);
 		D(("Window mapped\n"));
 		winwid->just_mapped = 1;
 		winwid->visible = 1;
@@ -1066,16 +1068,55 @@ void winwidget_show(winwidget winwid)
 	return;
 }
 
+/* Ask an EWMH window manager to move the window using StaticGravity, which
+ * makes x/y refer to the client area.  Some WMs (notably KWin on Wayland)
+ * interpret a plain XMoveWindow relative to the window frame, which would
+ * offset the window by its titlebar height. */
+static void winwidget_ewmh_move(winwidget winwid, int x, int y)
+{
+	XWindowAttributes attrs;
+	XEvent ev;
+
+	if (!XGetWindowAttributes(disp, winwid->win, &attrs))
+		return;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.xclient.type = ClientMessage;
+	ev.xclient.window = winwid->win;
+	ev.xclient.message_type = XInternAtom(disp, "_NET_MOVERESIZE_WINDOW", False);
+	ev.xclient.format = 32;
+	/* Only request a move; leave the size untouched. */
+	ev.xclient.data.l[0] = StaticGravity | (1 << 8) | (1 << 9) | (1 << 12);
+	ev.xclient.data.l[1] = x;
+	ev.xclient.data.l[2] = y;
+	ev.xclient.data.l[3] = 0;
+	ev.xclient.data.l[4] = 0;
+	XSendEvent(disp, DefaultRootWindow(disp), False,
+			SubstructureRedirectMask | SubstructureNotifyMask, &ev);
+}
+
 void winwidget_move(winwidget winwid, int x, int y)
 {
-	if (winwid && ((winwid->x != x) || (winwid->y != y))) {
-		winwid->x = (x > scr->width) ? scr->width : x;
-		winwid->y = (y > scr->height) ? scr->height : y;
-		XMoveWindow(disp, winwid->win, winwid->x, winwid->y);
-		XFlush(disp);
-	} else {
-		D(("No move actually needed\n"));
-	}
+	XSizeHints xsz;
+
+	if (!winwid)
+		return;
+
+	winwid->x = (x > scr->width) ? scr->width : x;
+	winwid->y = (y > scr->height) ? scr->height : y;
+
+	/* Tell the WM that this is a requested position.  Without this,
+	 * window managers (notably XWayland compositors) tend to apply
+	 * their own placement and center a newly mapped window. */
+	memset(&xsz, 0, sizeof(xsz));
+	xsz.flags = USPosition;
+	xsz.x = winwid->x;
+	xsz.y = winwid->y;
+	XSetWMNormalHints(disp, winwid->win, &xsz);
+
+	XMoveWindow(disp, winwid->win, winwid->x, winwid->y);
+	winwidget_ewmh_move(winwid, winwid->x, winwid->y);
+	XFlush(disp);
 	return;
 }
 
