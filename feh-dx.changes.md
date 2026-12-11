@@ -39,7 +39,7 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 - **Zoom-to-window by default (up and down)**: default `zoom_mode` set to `ZOOM_MODE_MAX` so images fit window in both directions unless overridden.
 - **Initial window size 75% of screen, centered**: for normal image windows (non-thumbnail, non-fullscreen, no explicit geometry), initial window is sized to 75% of screen and centered (including Xinerama-aware centering).
 - **Default transparent checkerboard changed**: default checks now use `#111111` and `#444444` instead of the old gray values.
-- **`--start-at` behavior by default for single-file arg**: when a single local file is passed as an argument (and no explicit `--start-at`/filelist/bg mode handling applies), feh-dx loads its containing directory and starts at that file.
+- **`--start-at` behavior by default for single-file arg**: when a single local file is passed as an argument (and no explicit `--start-at`/filelist/bg mode handling applies), feh-dx loads its containing directory and starts at that file. This expansion is limited to plain viewer invocations; batch/query/output/action modes keep operating on exactly the named files. `--no-dir-expand` disables the expansion for viewer use.
 - **Key remaps**:
   - Up/Down now rotate image on screen (mapped to `orient_1` / `orient_3`; non-destructive view rotation path).
   - `-` and `=` now zoom out/in (`zoom_out` / `zoom_in`).
@@ -81,7 +81,7 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 - Updated X11 app name/icon/title fallback strings to `feh-dx`.
 
 ## Documentation updates
-- Updated `man/feh.pre` (and generated help/man text source) to document feh-dx behavior changes: default single-file argument loads containing directory/start-at behavior, fit-to-window default zoom (max) vs fill, scrollwheel zoom / Ctrl+wheel navigation, Space toggles fit/100%, Up/Down on-screen rotate, `-`/`=` zoom, fullscreen restore to previous window size/position, 75% centered default window, checkerboard colors, and clipboard menu actions.
+- Updated `man/feh-dx.pre` (and generated help/man text source) to document feh-dx behavior changes: default single-file argument loads containing directory/start-at behavior, fit-to-window default zoom (max) vs fill, scrollwheel zoom / Ctrl+wheel navigation, Space toggles fit/100%, Up/Down on-screen rotate, `-`/`=` zoom, fullscreen restore to previous window size/position, 75% centered default window, checkerboard colors, and clipboard menu actions.
 - Updated `src/help.raw` to mention feh-dx defaults for `--start-at`, `--auto-zoom/--zoom`, `--no-jump-on-resort`, and checkerboard background.
 
 ## Build/install fixes
@@ -93,3 +93,15 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 - Fine scrolling (Ctrl+arrow) and coarse/page scrolling (Alt+arrow) now keep the current scaling mode (no forced nearest-neighbor).
 - Fixed animated GIF/animated image rotation: view rotation/flip is applied at render time so it persists across animated frames (instead of being overwritten by the next frame).
 - Added Options menu toggle: **Smooth Scaling** (global for session, persists across images). `toggle_aliasing` key now applies globally to all windows.
+
+## Round 4 bug fixes (from `change-analysis.md`)
+- **Batch modes no longer expand a single file argument**: `--list`, `--customlist`, `--loadable`, `--unloadable`, `--action`, index/thumbnail, montage and output modes now operate on exactly the named files. Added `--no-dir-expand` to disable the new single-file directory expansion for viewer use.
+- **View rotation/flip survives resizing**: `winwidget_render_image()` no longer loses `orient`/`flip`/`mirror` when it resets zoom/placement (this broke rotation with `--zoom PERCENT` or Auto-Zoom off).
+- **Reset menu restores dimensions correctly**: after a 90/270° view rotation, Reset now recomputes `im_w`/`im_h` (and file info dimensions), not just for drag rotation.
+- **Drag rotation composes with view transforms**: interactive Ctrl+2 rotation now renders the `orient`/`flip`/`mirror` view transform together with the arbitrary angle instead of silently ignoring it.
+- **Cached transformed frames**: the transformed image is cached and invalidated on transform/image/animation-frame changes, avoiding a full-image clone on every pan/zoom/overlay redraw.
+- **Clipboard image copy**: saves a clone (no longer changes the live image format, which could break lossless JPEG edits), checks `imlib_save_image_with_errno_return()` failure, and honours `$TMPDIR`.
+- **Fullscreen restore geometry**: queries the real window geometry before saving, so WM-moved windows restore to their actual position.
+- **Cleanup**: fixed `test/feh.t` `use strict` compile error, renamed the man source to `man/feh-dx.pre` so `test/mandoc.t` checks the page that is actually built, fixed a stray `.` in the man page and the stale mousewheel binding table, removed a misindented `else if`, and silenced the pre-existing `op_value` truncation warning.
+- **X11 test scripts** now invoke `feh-dx`, expect `feh-dx` titles, use `.feh-dxbg`, and pass `--no-dir-expand` where single-file behavior is assumed.
+- Note: the screenshot-baseline X11 tests (`test/feh-scr-i.t`) need their reference images regenerated for the new 75% default window and scroll/rotation defaults.

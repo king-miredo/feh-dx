@@ -331,6 +331,8 @@ static void feh_getopt_theme(int argc, char **argv)
 static void feh_parse_option_array(int argc, char **argv, int finalrun)
 {
 	int discard;
+	int i;
+	int has_action = 0;
 	static char stropts[] =
 		"a:A:b:B:C:dD:e:E:f:Fg:GhH:iIj:J:kK:lL:mM:nNo:O:pPqrR:sS:tT:uUvVwW:xXy:YzZ"
 		".@:^:~:|:+:<:>:";
@@ -395,6 +397,7 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 		{"thumb-width"   , 1, 0, OPTION_thumb_width},
 		{"randomize"     , 0, 0, OPTION_randomize},
 		{"start-at"      , 1, 0, OPTION_start_at},
+		{"no-dir-expand" , 0, 0, OPTION_no_dir_expand},
 		{"thumb-title"   , 1, 0, OPTION_thumb_title},
 		{"bg-tile"       , 0, 0, OPTION_bg_title},
 		{"bg-center"     , 0, 0, OPTION_bg_center},
@@ -693,6 +696,9 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 		case OPTION_start_at:
 			opt.start_list_at = estrdup(optarg);
 			break;
+		case OPTION_no_dir_expand:
+			opt.no_dir_expand = 1;
+			break;
 		case OPTION_thumb_title:
 			opt.thumb_title = estrdup(optarg);
 			break;
@@ -872,11 +878,26 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 		}
 	}
 
+	for (i = 0; i < 10; i++) {
+		if (opt.actions[i]) {
+			has_action = 1;
+			break;
+		}
+	}
+
 	/* Now the leftovers, which must be files */
 	if (optind < argc) {
 		/* feh-dx: make --start-at behavior the default for a single local file argument.
-		 * This loads the containing directory and starts at the specified file. */
+		 * This loads the containing directory and starts at the specified file.
+		 * Only do this for plain viewer invocations: batch/query/action/output modes
+		 * must operate on exactly the files the user named. */
 		if (finalrun && !opt.start_list_at && !opt.filelistfile && !opt.bgmode
+				&& !opt.no_dir_expand
+				&& !opt.list && !opt.customlist
+				&& !opt.loadables && !opt.unloadables
+				&& !opt.index && !opt.thumbs
+				&& !opt.montage && !opt.output && !opt.output_dir
+				&& !has_action
 				&& (argc - optind == 1) && !path_is_url(argv[optind])) {
 			struct stat st;
 			if ((stat(argv[optind], &st) == 0) && !S_ISDIR(st.st_mode)) {

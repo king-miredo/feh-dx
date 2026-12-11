@@ -36,7 +36,7 @@ sub feh_start {
 	$opts  //= q{};
 	$files //= 'test/ok/png';
 
-	StartApp("feh ${opts} ${files}");
+	StartApp("feh-dx --no-dir-expand ${opts} ${files}");
 	($id) = WaitWindowViewable(qr{^feh});
 
 	if ( not $id ) {
@@ -105,29 +105,29 @@ for my $key (qw/q x {ESC}/) {
 }
 
 $win = feh_start( q{}, 'test/ok/png' );
-test_win_title( $win, 'feh [1 of 1] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 1] - test/ok/png' );
 feh_stop();
 
 $win = feh_start( q{}, 'test/ok/png test/ok/jpg test/ok/gif' );
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('{RIG}');
-test_win_title( $win, 'feh [2 of 3] - test/ok/jpg' );
+test_win_title( $win, 'feh-dx [2 of 3] - test/ok/jpg' );
 SendKeys('n');
-test_win_title( $win, 'feh [3 of 3] - test/ok/gif' );
+test_win_title( $win, 'feh-dx [3 of 3] - test/ok/gif' );
 SendKeys('{SPA}');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('{LEF}');
-test_win_title( $win, 'feh [3 of 3] - test/ok/gif' );
+test_win_title( $win, 'feh-dx [3 of 3] - test/ok/gif' );
 SendKeys('p');
-test_win_title( $win, 'feh [2 of 3] - test/ok/jpg' );
+test_win_title( $win, 'feh-dx [2 of 3] - test/ok/jpg' );
 SendKeys('{BAC}');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('p');
-test_win_title( $win, 'feh [3 of 3] - test/ok/gif' );
+test_win_title( $win, 'feh-dx [3 of 3] - test/ok/gif' );
 SendKeys('{DEL}');
-test_win_title( $win, 'feh [2 of 2] - test/ok/jpg' );
+test_win_title( $win, 'feh-dx [2 of 2] - test/ok/jpg' );
 SendKeys('{DEL}');
-test_win_title( $win, 'feh [1 of 1] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 1] - test/ok/png' );
 SendKeys('{DEL}');
 test_no_win("Removed all images from slideshow");
 
@@ -156,7 +156,7 @@ $win = feh_start(
 	'test/ok/png test/ok/jpg test/ok/gif'
 );
 
-test_win_title( $win, 'feh [1 of 3] - test/ok/png [Paused]' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png [Paused]' );
 
 SendKeys('h');
 test_no_win('on-last-slide=quit + negative delay + [h]');
@@ -164,34 +164,34 @@ test_no_win('on-last-slide=quit + negative delay + [h]');
 $win = feh_start( q{}, 'test/ok/png test/ok/gif test/ok/gif test/ok/jpg' );
 for ( 1 .. 2 ) {
 	SendKeys('{END}');
-	test_win_title( $win, 'feh [4 of 4] - test/ok/jpg' );
+	test_win_title( $win, 'feh-dx [4 of 4] - test/ok/jpg' );
 }
 for ( 1 .. 2 ) {
 	SendKeys('{HOM}');
-	test_win_title( $win, 'feh [1 of 4] - test/ok/png' );
+	test_win_title( $win, 'feh-dx [1 of 4] - test/ok/png' );
 }
 
 SendKeys('{PGU}');
-test_win_title( $win, 'feh [4 of 4] - test/ok/jpg' );
+test_win_title( $win, 'feh-dx [4 of 4] - test/ok/jpg' );
 SendKeys('{PGD}');
-test_win_title( $win, 'feh [1 of 4] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 4] - test/ok/png' );
 SendKeys('{PGD}');
-test_win_title( $win, 'feh [2 of 4] - test/ok/gif' );
+test_win_title( $win, 'feh-dx [2 of 4] - test/ok/gif' );
 
 feh_stop();
 
 $win
   = feh_start( '--slideshow-delay 1', 'test/ok/png test/ok/gif test/ok/jpg' );
 sleep(1.7);
-test_win_title( $win, 'feh [3 of 3] - test/ok/jpg' );
+test_win_title( $win, 'feh-dx [3 of 3] - test/ok/jpg' );
 SendKeys('h');
-test_win_title( $win, 'feh [3 of 3] - test/ok/jpg [Paused]' );
+test_win_title( $win, 'feh-dx [3 of 3] - test/ok/jpg [Paused]' );
 SendKeys('{RIG}');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png [Paused]' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png [Paused]' );
 SendKeys('h');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 sleep(0.8);
-test_win_title( $win, 'feh [2 of 3] - test/ok/gif' );
+test_win_title( $win, 'feh-dx [2 of 3] - test/ok/gif' );
 feh_stop();
 
 $win = feh_start(
@@ -199,18 +199,18 @@ $win = feh_start(
 	  . '--action8 ";touch feh_test_%u_%l" --action9 "rm feh_test_%u_%l"',
 	'test/ok/png test/ok/gif test/ok/jpg'
 );
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('3');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('7');
-test_win_title( $win, 'feh [2 of 3] - test/ok/gif' );
+test_win_title( $win, 'feh-dx [2 of 3] - test/ok/gif' );
 SendKeys('8');
-test_win_title( $win, 'feh [2 of 3] - test/ok/gif' );
+test_win_title( $win, 'feh-dx [2 of 3] - test/ok/gif' );
 ok( -e 'feh_test_2_3',
 	'feh action created file with correct format specifiers' );
 SendKeys('9');
 ok( waitfor { not -e 'feh_test_2_3' }, 'feh action removed file' );
-test_win_title( $win, 'feh [3 of 3] - test/ok/jpg' );
+test_win_title( $win, 'feh-dx [3 of 3] - test/ok/jpg' );
 feh_stop();
 
 # .config/feh/keys
@@ -224,25 +224,25 @@ $win = feh_start(
 	  . '--action5 "touch a5" --action6 "touch a6" ',
 	'test/ok/png test/ok/jpg test/ok/pnm'
 );
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('6');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('{RIG}');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('a');
-test_win_title( $win, 'feh [2 of 3] - test/ok/jpg' );
+test_win_title( $win, 'feh-dx [2 of 3] - test/ok/jpg' );
 SendKeys('b');
-test_win_title( $win, 'feh [3 of 3] - test/ok/pnm' );
+test_win_title( $win, 'feh-dx [3 of 3] - test/ok/pnm' );
 SendKeys('c');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('d');
-test_win_title( $win, 'feh [3 of 3] - test/ok/pnm' );
+test_win_title( $win, 'feh-dx [3 of 3] - test/ok/pnm' );
 SendKeys('e');
-test_win_title( $win, 'feh [2 of 3] - test/ok/jpg' );
+test_win_title( $win, 'feh-dx [2 of 3] - test/ok/jpg' );
 SendKeys('f');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('1');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 SendKeys('x');
 ok( waitfor { -e 'a1' }, 'action 1 = X ok' );
 SendKeys('X');
@@ -289,18 +289,18 @@ feh_stop();
 delete $ENV{XDG_CONFIG_HOME};
 
 $win = feh_start( q{}, 'test/ok/png ' x 100 );
-test_win_title( $win, 'feh [1 of 100] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 100] - test/ok/png' );
 SendKeys('{PGD}');
-test_win_title( $win, 'feh [6 of 100] - test/ok/png' );
+test_win_title( $win, 'feh-dx [6 of 100] - test/ok/png' );
 SendKeys('{PGD}');
-test_win_title( $win, 'feh [11 of 100] - test/ok/png' );
+test_win_title( $win, 'feh-dx [11 of 100] - test/ok/png' );
 SendKeys('{HOM PGU}');
-test_win_title( $win, 'feh [96 of 100] - test/ok/png' );
+test_win_title( $win, 'feh-dx [96 of 100] - test/ok/png' );
 feh_stop();
 
 $win = feh_start( '--thumbnails -H 300 -W 310 --thumb-title "feh [%l] %f"',
 	'test/ok/png test/ok/gif test/ok/jpg' );
-test_win_title( $win, 'feh [thumbnail mode]' );
+test_win_title( $win, 'feh-dx [thumbnail mode]' );
 ( $width, $height ) = ( GetWindowPos($win) )[ 2, 3 ];
 is( $width,  310, 'thumbnail win: Set correct width' );
 is( $height, 300, 'thumbnail win: Set correct height' );
@@ -328,32 +328,32 @@ test_win_title( $win, 'feh [3] test/ok/jpg' );
 feh_stop();
 
 feh_start( '--multiwindow', 'test/ok/png test/ok/gif test/ok/jpg' );
-ok( waitfor { FindWindowLike(qr{^feh - test/ok/png$}) }, 'multiwindow 1/3' );
-ok( waitfor { FindWindowLike(qr{^feh - test/ok/gif$}) }, 'multiwindow 2/3' );
-ok( waitfor { FindWindowLike(qr{^feh - test/ok/jpg$}) }, 'multiwindow 3/3' );
+ok( waitfor { FindWindowLike(qr{^feh-dx - test/ok/png$}) }, 'multiwindow 1/3' );
+ok( waitfor { FindWindowLike(qr{^feh-dx - test/ok/gif$}) }, 'multiwindow 2/3' );
+ok( waitfor { FindWindowLike(qr{^feh-dx - test/ok/jpg$}) }, 'multiwindow 3/3' );
 
-($win) = FindWindowLike(qr{^feh - test/ok/gif$});
+($win) = FindWindowLike(qr{^feh-dx - test/ok/gif$});
 SetInputFocus($win);
 SendKeys('x');
-ok( waitfor { not FindWindowLike(qr{^feh - test/ok/gif$}) }, 'win 1 closed' );
-ok( FindWindowLike(qr{^feh - test/ok/png$}), 'multiwindow 1/2' );
-ok( FindWindowLike(qr{^feh - test/ok/jpg$}), 'multiwindow 2/2' );
+ok( waitfor { not FindWindowLike(qr{^feh-dx - test/ok/gif$}) }, 'win 1 closed' );
+ok( FindWindowLike(qr{^feh-dx - test/ok/png$}), 'multiwindow 1/2' );
+ok( FindWindowLike(qr{^feh-dx - test/ok/jpg$}), 'multiwindow 2/2' );
 
-($win) = FindWindowLike(qr{^feh - test/ok/jpg$});
+($win) = FindWindowLike(qr{^feh-dx - test/ok/jpg$});
 SetInputFocus($win);
 SendKeys('x');
-ok( waitfor { not FindWindowLike(qr{^feh - test/ok/jpg$}) }, 'win 2 closed' );
+ok( waitfor { not FindWindowLike(qr{^feh-dx - test/ok/jpg$}) }, 'win 2 closed' );
 
-($win) = FindWindowLike(qr{^feh - test/ok/png$});
+($win) = FindWindowLike(qr{^feh-dx - test/ok/png$});
 SetInputFocus($win);
 SendKeys('x');
 test_no_win('all multiwindows closed');
 
 $win = feh_start( '--start-at test/ok/jpg',
 	'test/ok/png test/ok/gif test/ok/jpg' );
-test_win_title( $win, 'feh [3 of 3] - test/ok/jpg' );
+test_win_title( $win, 'feh-dx [3 of 3] - test/ok/jpg' );
 SendKeys('{RIG}');
-test_win_title( $win, 'feh [1 of 3] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 3] - test/ok/png' );
 feh_stop();
 
 feh_start( '--caption-path .captions', 'test/ok/png' );
@@ -383,7 +383,7 @@ rmdir('test/ok/.captions');
 $win = feh_start( '--filelist test/filelist',
 	'test/ok/png test/ok/gif test/ok/png test/ok/jpg' );
 SendKeys('{DEL}');
-test_win_title( $win, "feh [1 of 3] - ${pwd}/test/ok/gif" );
+test_win_title( $win, "feh-dx [1 of 3] - ${pwd}/test/ok/gif" );
 feh_stop();
 
 is( slurp('test/filelist'), <<"EOF", 'Filelist saved' );
@@ -393,7 +393,7 @@ ${pwd}/test/ok/jpg
 EOF
 
 $win = feh_start( '--filelist test/filelist', q{} );
-test_win_title( $win, "feh [1 of 3] - ${pwd}/test/ok/gif" );
+test_win_title( $win, "feh-dx [1 of 3] - ${pwd}/test/ok/gif" );
 feh_stop();
 unlink('test/filelist');
 
@@ -410,19 +410,20 @@ ok( [ ( GetWindowPos($win) )[ 2, 3 ] ] ~~ [ GetScreenRes() ],
 feh_stop();
 
 $win = feh_start( q{}, 'test/ok/png ' . 'test/fail/png ' x 7 . 'test/ok/gif' );
-test_win_title( $win, 'feh [1 of 9] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 9] - test/ok/png' );
 SendKeys('{RIG}');
-test_win_title( $win, 'feh [2 of 2] - test/ok/gif' );
+test_win_title( $win, 'feh-dx [2 of 2] - test/ok/gif' );
 SendKeys('{LEF}');
-test_win_title( $win, 'feh [1 of 2] - test/ok/png' );
+test_win_title( $win, 'feh-dx [1 of 2] - test/ok/png' );
 SendKeys('{LEF}');
-test_win_title( $win, 'feh [2 of 2] - test/ok/gif' );
+test_win_title( $win, 'feh-dx [2 of 2] - test/ok/gif' );
 feh_stop();
 
 $win = feh_start();
 ( undef, undef, $width, $height ) = GetWindowPos($win);
-is( $width,  16, 'correct default window width' );
-is( $height, 16, 'correct default window height' );
+my @screen = GetScreenRes();
+is( $width,  int( $screen[0] * 3 / 4 ), 'correct default window width' );
+is( $height, int( $screen[1] * 3 / 4 ), 'correct default window height' );
 
 ResizeWindow( $win, 25, 30 );
 ( undef, undef, $width, $height ) = GetWindowPos($win);
@@ -437,7 +438,7 @@ SKIP: {
 }
 feh_stop();
 
-$win = feh_start( q{}, 'test/huge.png' );
+$win = feh_start( '--zoom 100', 'test/huge.png' );
 ok(
 	waitfor {
 		( GetWindowPos($win) )[2] == ( GetScreenRes() )[0]
@@ -447,7 +448,7 @@ ok(
 );
 feh_stop();
 
-$win = feh_start( '--no-screen-clip', 'test/huge.png' );
+$win = feh_start( '--zoom 100 --no-screen-clip', 'test/huge.png' );
 ok(
 	waitfor {
 		[ ( GetWindowPos($win) )[ 2, 3 ] ] ~~ [ 4000, 3000 ];

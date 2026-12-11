@@ -83,6 +83,7 @@ struct __fehoptions {
 	unsigned char text_bg;
 	unsigned char no_fehbg;
 	unsigned char keep_zoom_vp;
+	unsigned char no_dir_expand;
 	unsigned char insecure_ssl;
 	unsigned char filter_by_dimensions;
 	unsigned char edit;
@@ -244,6 +245,7 @@ OPTION_tap_zones,
 OPTION_force_aliasing,
 OPTION_no_fehbg,
 	OPTION_no_fehdxbg,
+OPTION_no_dir_expand,
 OPTION_scroll_step,
 OPTION_xinerama_index,
 OPTION_insecure,

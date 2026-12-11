@@ -69,6 +69,18 @@ When a single local file argument is given,
 .Nm
 loads files from that file's directory and starts at the given file
 .Pq like Cm \-\-start\-at No by default .
+This expansion only applies to plain viewer invocations; batch/query/output
+modes such as
+.Cm \-\-list ,
+.Cm \-\-loadable ,
+.Cm \-\-unloadable ,
+.Cm \-\-customlist
+and
+.Cm \-\-action
+operate only on the files that were named on the command line.
+Use
+.Cm \-\-no\-dir\-expand
+to disable directory expansion for a normal viewer invocation.
 When no file arguments or filelists are specified and
 .Cm \-\-start\-at
 is not used,
@@ -904,6 +916,14 @@ cannot find an exact match, it will compare basenames
 .Pq filenames without the directory suffix .
 This may lead to mismatches if several files in your filelist
 have the same basename.
+.
+.It Cm \-\-no\-dir\-expand
+.
+Do not load the containing directory when a single local file argument is
+given; operate on that file only.
+Batch and query modes
+.Pq Cm \-\-list , Cm \-\-loadable , Cm \-\-unloadable , Cm \-\-customlist , Cm \-\-action
+never expand a single file argument, regardless of this option.
 .
 .It Cm \-T , \-\-theme Ar theme
 .
@@ -1870,7 +1890,7 @@ Scroll up
 .
 Scroll down
 .Pq fine scroll; feh-dx keeps current scaling mode
- .
+.
 .It Aq Alt+Left Bq scroll_left_page
 .
 Scroll to the left by one page
@@ -2030,11 +2050,19 @@ Zoom the current image
 .
 Toggle menu
 .
-.It 4 Ao mousewheel down Ac Bq prev_img
+.It 4 Ao mousewheel down Ac Bq zoom_in
+.
+Zoom in
+.
+.It 5 Ao mousewheel up Ac Bq zoom_out
+.
+Zoom out
+.
+.It Ctrl+4 Bq prev_img
 .
 Show previous image
 .
-.It 5 Ao mousewheel up Ac Bq next_img
+.It Ctrl+5 Bq next_img
 .
 Show next image
 .

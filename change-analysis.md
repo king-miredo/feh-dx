@@ -13,6 +13,29 @@ animation‑rotation, and smooth‑scaling changes).
   test defects were nonetheless found by inspection and by running the binary
   directly.
 
+## Fix status (round 4)
+
+All findings below have been addressed in the working tree:
+
+- #1 batch modes no longer expand single-file arguments; `--no-dir-expand` added
+- #2 `test/feh.t` declaration order fixed (compiles under `use strict`)
+- #3 render resize preserves `orient`/`flip`/`mirror`
+- #4 menu Reset recomputes dimensions after view rotation
+- #5 clipboard saves a clone, checks the save result and honours `$TMPDIR`
+- #6 man source renamed to `man/feh-dx.pre`; `man/feh-dx.1` is now built
+- #7 X11 scripts use `feh-dx`, `feh-dx` titles, `.feh-dxbg`, and `--no-dir-expand`
+- #8 drag rotation composes with view transforms
+- #9 transformed frames are cached and invalidated on frame/transform changes
+- #10 stray `.` removed
+- #11 mousewheel binding table corrected
+- #12 `else if` indentation fixed
+- #13 fullscreen save queries real geometry first
+- #14 `op_value` buffer/`snprintf` size fixed (warning gone)
+
+Remaining test caveat: the screenshot baselines in `test/feh-scr-i.t` were
+generated for the old default window size/behavior and need to be regenerated
+on an X server.
+
 ## Summary
 
 | # | Severity | Area | One-line summary |

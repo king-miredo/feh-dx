@@ -500,11 +500,49 @@ void winwidget_setup_pixmaps(winwidget winwid)
 	return;
 }
 
+static Imlib_Image winwidget_get_view_image(winwidget winwid)
+{
+	Imlib_Image src;
+
+	if (!winwid->orient && !winwid->flip && !winwid->mirror)
+		return winwid->im;
+
+	/* Cache the transformed frame so pan/zoom/overlay redraws don't clone it
+	 * again. The cache is invalidated when the source image or transform
+	 * changes (and for every animation frame). */
+	if (winwid->view_cache && winwid->view_cache_src == winwid->im)
+		return winwid->view_cache;
+
+	winwidget_clear_view_cache(winwid);
+
+	imlib_context_set_image(winwid->im);
+	src = imlib_clone_image();
+	if (!src)
+		return NULL;
+
+	imlib_context_set_image(src);
+	if (winwid->mirror)
+		imlib_image_flip_horizontal();
+	if (winwid->flip)
+		imlib_image_flip_vertical();
+	if (winwid->orient)
+		imlib_image_orientate(winwid->orient);
+	imlib_context_set_image(winwid->im);
+
+	winwid->view_cache = src;
+	winwid->view_cache_src = winwid->im;
+	return src;
+}
+
 void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 {
 	int sx, sy, sw, sh, dx, dy, dw, dh;
 	int calc_w, calc_h;
 	int antialias = 0;
+	/* feh-dx: resizing/fitting the window must not discard the view transform */
+	unsigned char view_orient = winwid->orient;
+	unsigned char view_flip = winwid->flip;
+	unsigned char view_mirror = winwid->mirror;
 
 	if (!winwid->full_screen && resize) {
 		if (opt.default_zoom) {
@@ -520,6 +558,9 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 			if (winwid->zoom == 0.0)
 				winwid->zoom = 1.0;
 		}
+		winwid->orient = view_orient;
+		winwid->flip = view_flip;
+		winwid->mirror = view_mirror;
 	}
 
 	D(("winwidget_render_image resize %d force_alias %d im %dx%d\n",
@@ -629,52 +670,33 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 
 	D(("winwidget_render(): angle=%f orient=%u flip=%u mirror=%u\n",
 	   winwid->im_angle, winwid->orient, winwid->flip, winwid->mirror));
-	if (winwid->has_rotated) {
-		/* interactive arbitrary-angle rotation (drag mode) */
-		gib_imlib_render_image_part_on_drawable_at_size_with_rotation
-			(winwid->bg_pmap, winwid->im, sx, sy, sw, sh, dx, dy, dw, dh,
-			winwid->im_angle, 1, 1, antialias);
-	} else if (winwid->orient || winwid->flip || winwid->mirror) {
-		/* feh-dx: apply view transforms at render time so animated frames stay transformed.
-		 * Clone the full source frame, transform it to display orientation, then render
-		 * the requested region. (winwid->im_w/im_h are kept as effective/display dims.) */
-		Imlib_Image src;
-		imlib_context_set_image(winwid->im);
-		src = imlib_clone_image();
-		if (src) {
-			imlib_context_set_image(src);
-			if (winwid->mirror)
-				imlib_image_flip_horizontal();
-			if (winwid->flip)
-				imlib_image_flip_vertical();
-			if (winwid->orient)
-				imlib_image_orientate(winwid->orient);
-			gib_imlib_render_image_part_on_drawable_at_size(winwid->bg_pmap,
-								src,
-								sx, sy, sw,
-								sh, dx, dy,
-								dw, dh, 1,
-								gib_imlib_image_has_alpha(src),
-								antialias);
-			imlib_context_set_image(src);
-			imlib_free_image();
+	{
+		Imlib_Image view_im = winwid->im;
+
+		/* feh-dx: apply view transforms at render time so animated frames stay
+		 * transformed. Also combine them with interactive drag rotation.
+		 * The transformed image is cached on the winwidget. */
+		if (winwid->orient || winwid->flip || winwid->mirror) {
+			Imlib_Image src = winwidget_get_view_image(winwid);
+			if (src)
+				view_im = src;
+		}
+
+		if (winwid->has_rotated) {
+			/* interactive arbitrary-angle rotation (drag mode) */
+			gib_imlib_render_image_part_on_drawable_at_size_with_rotation
+				(winwid->bg_pmap, view_im, sx, sy, sw, sh, dx, dy, dw, dh,
+				winwid->im_angle, 1, 1, antialias);
 		} else {
 			gib_imlib_render_image_part_on_drawable_at_size(winwid->bg_pmap,
-								winwid->im,
+								view_im,
 								sx, sy, sw,
 								sh, dx, dy,
 								dw, dh, 1,
-								gib_imlib_image_has_alpha(winwid->im),
+								gib_imlib_image_has_alpha(view_im),
 								antialias);
 		}
-	} else
-		gib_imlib_render_image_part_on_drawable_at_size(winwid->bg_pmap,
-								winwid->im,
-								sx, sy, sw,
-								sh, dx, dy,
-								dw, dh, 1,
-								gib_imlib_image_has_alpha(winwid->im),
-								antialias);
+	}
 
 	if (opt.mode == MODE_NORMAL) {
 		if (opt.caption_path)
@@ -826,6 +848,7 @@ void winwidget_destroy(winwidget winwid)
 #ifdef IMLIB_IMAGE_ANIMATED
 	winwidget_anim_free(winwid);
 #endif
+	winwidget_clear_view_cache(winwid);
 	if (winwid->im)
 		gib_imlib_free_image_and_decache(winwid->im);
 	free(winwid);
@@ -962,6 +985,7 @@ double winwidget_anim_update(void)
 		if (now >= w->anim->next_time) {
 			if (feh_anim_step(w->im, w->anim, now)) {
 				w->anim->rendering = 1;
+				winwidget_clear_view_cache(w);
 				winwidget_render_image(w, 0, 0);
 				w->anim->rendering = 0;
 				rendered = 1;
@@ -987,6 +1011,7 @@ double winwidget_anim_update(void)
 int winwidget_loadimage(winwidget winwid, feh_file * file)
 {
 	D(("filename %s\n", file->filename));
+	winwidget_clear_view_cache(winwid);
 #ifdef HAVE_INOTIFY
     winwidget_inotify_remove(winwid);
 #endif
@@ -1238,11 +1263,21 @@ void winwidget_rename(winwidget winwid, char *newname)
 	return;
 }
 
+void winwidget_clear_view_cache(winwidget w)
+{
+	if (w && w->view_cache) {
+		gib_imlib_free_image_and_decache(w->view_cache);
+		w->view_cache = NULL;
+		w->view_cache_src = NULL;
+	}
+}
+
 void winwidget_free_image(winwidget w)
 {
 #ifdef IMLIB_IMAGE_ANIMATED
 	winwidget_anim_free(w);
 #endif
+	winwidget_clear_view_cache(w);
 	if (w->im) {
 		gib_imlib_free_image(w->im);
 	}
@@ -1269,6 +1304,7 @@ void feh_debug_print_winwid(winwidget w)
 
 void winwidget_reset_image(winwidget winwid)
 {
+	winwidget_clear_view_cache(winwid);
 	if (!opt.keep_zoom_vp) {
 		winwid->zoom = 1.0;
 		winwid->old_zoom = 1.0;

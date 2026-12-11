@@ -61,7 +61,7 @@ while (my $line = <$fh>) {
 }
 close($fh);
 
-open($fh, '<', 'man/feh.pre');
+open($fh, '<', 'man/feh-dx.pre');
 while (my $line = <$fh>) {
 	if ($line =~ $re_man) {
 		$keys->{ $+{action} }->{man} = 1;

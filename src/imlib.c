@@ -120,19 +120,48 @@ int feh_clipboard_set_text(const char *text)
 int feh_clipboard_set_image(Imlib_Image im)
 {
 	char *tmp = NULL;
+	char *tmpdir;
 	char *argv_png[] = {"xclip", "-selection", "clipboard", "-t", "image/png", "-i", NULL, NULL};
 	int ok = 0;
+	int save_err = 0;
 	struct stat st;
+	Imlib_Image clone;
 
 	if (!im)
 		return 0;
 
-	tmp = feh_unique_filename("/tmp/", "feh-clipboard.png");
+	/* Honour $TMPDIR instead of assuming /tmp is writable. */
+	tmpdir = getenv("TMPDIR");
+	if (!tmpdir || !*tmpdir)
+		tmpdir = "/tmp";
+	{
+		char *dir = estrjoin("/", tmpdir, NULL);
+		tmp = feh_unique_filename(dir, "feh-clipboard.png");
+		free(dir);
+	}
 	if (!tmp)
 		return 0;
+
+	/* Save a clone: setting the image format to PNG on the live window image
+	 * would break later format-sensitive operations (e.g. lossless JPEG edits). */
 	imlib_context_set_image(im);
+	clone = imlib_clone_image();
+	if (!clone) {
+		free(tmp);
+		return 0;
+	}
+	imlib_context_set_image(clone);
 	imlib_image_set_format("png");
-	imlib_save_image(tmp);
+	imlib_save_image_with_errno_return(tmp, &save_err);
+	imlib_context_set_image(clone);
+	imlib_free_image();
+	imlib_context_set_image(im);
+
+	if (save_err != 0) {
+		unlink(tmp);
+		free(tmp);
+		return 0;
+	}
 
 	/* Try wl-copy (reads PNG bytes from stdin) */
 	{
@@ -938,6 +967,10 @@ void feh_reload_image(winwidget w, int resize, int force_new)
 	} else {
 		w->im_w = gib_imlib_image_get_width(w->im);
 		w->im_h = gib_imlib_image_get_height(w->im);
+	}
+	if (FEH_FILE(w->file->data)->info) {
+		FEH_FILE(w->file->data)->info->width = w->im_w;
+		FEH_FILE(w->file->data)->info->height = w->im_h;
 	}
 	winwidget_render_image(w, resize, 0);
 
@@ -1925,6 +1958,7 @@ void feh_edit_inplace(winwidget w, int op)
 
 	if (!opt.edit) {
 		/* feh-dx: view-only transform (applied at render time, so animated frames stay transformed) */
+		winwidget_clear_view_cache(w);
 		if (op == INPLACE_EDIT_FLIP) {
 			w->flip = !w->flip;
 		} else if (op == INPLACE_EDIT_MIRROR) {
@@ -2115,7 +2149,7 @@ void feh_edit_inplace_lossless(winwidget w, int op)
 	int devnull = -1;
 	char op_name[]  = "rotate";     /* message */
 	char op_op[]    = "-rotate";    /* jpegtran option */
-	char op_value[] = "horizontal"; /* jpegtran option's value */
+	char op_value[16] = "horizontal"; /* jpegtran option's value */
 
 	if (op == INPLACE_EDIT_FLIP) {
 		sprintf(op_name,  "flip");
@@ -2125,7 +2159,7 @@ void feh_edit_inplace_lossless(winwidget w, int op)
 		sprintf(op_name,  "mirror");
 		sprintf(op_op,    "-flip");
 	} else
-		snprintf(op_value, 4, "%d", 90 * op);
+		snprintf(op_value, sizeof(op_value), "%d", 90 * op);
 
 	snprintf(file_str, len, "%s", filename);
 

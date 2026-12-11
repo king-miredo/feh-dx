@@ -39,7 +39,7 @@ sub feh_start {
 	$opts  //= q{};
 	$files //= 'test/ok/png';
 
-	StartApp("feh ${opts} ${files}");
+	StartApp("feh-dx --no-dir-expand ${opts} ${files}");
 	($id) = WaitWindowViewable(qr{^feh});
 
 	if ( not $id ) {

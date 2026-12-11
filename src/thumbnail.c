@@ -842,6 +842,7 @@ void feh_thumbnail_select(winwidget winwid, feh_thumbnail *thumbnail)
 				thumbnail->w - 4, thumbnail->h - 4,
 				255, 255, 255, 255);
 		winwidget_render_image(winwid, 0, 0);
+		winwidget_clear_view_cache(winwid);
 		gib_imlib_free_image_and_decache(winwid->im);
 		winwid->im = origwin;
 	} else

@@ -697,7 +697,7 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		opt.draw_actions = !opt.draw_actions;
 		winwidget_rerender_all(0);
 	}
-		else if (feh_is_kp(EVENT_toggle_aliasing, state, keysym, button)) {
+	else if (feh_is_kp(EVENT_toggle_aliasing, state, keysym, button)) {
 		opt.force_aliasing = !opt.force_aliasing;
 		winwid->force_aliasing = opt.force_aliasing;
 		winwidget_rerender_all(0);
@@ -806,6 +806,9 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		}
 #endif				/* HAVE_LIBXINERAMA */
 		if (!winwid->full_screen) {
+			/* feh-dx: query the real geometry; winwid->x/y may be stale
+			 * if the window manager moved us. */
+			winwidget_get_geometry(winwid, NULL);
 			winwid->old_w = winwid->w;
 			winwid->old_h = winwid->h;
 			winwid->old_x = winwid->x;

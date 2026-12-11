@@ -24,10 +24,10 @@ test-x11: all
 
 install: $(addprefix install-, ${INSTALL_TARGETS})
 
-install-man: man/feh.1
+install-man: man/feh-dx.1
 	@echo installing manuals to ${man_dir}
 	@mkdir -p ${man_dir}/man1
-	@cp man/feh.1 ${man_dir}/man1/feh-dx.1
+	@cp man/feh-dx.1 ${man_dir}/man1/feh-dx.1
 	@chmod 644 ${man_dir}/man1/feh-dx.1
 
 install-doc: AUTHORS ChangeLog README.md TODO

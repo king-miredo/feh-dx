@@ -6,13 +6,12 @@ use Test::Command tests => 73;
 
 $ENV{HOME} = 'test';
 
+my $feh_name = $ENV{'PACKAGE'};
 my $feh         = "src/${feh_name}";
 my $images_ok   = 'test/ok/gif test/ok/jpg test/ok/png test/ok/pnm';
 my $images_fail = 'test/fail/gif test/fail/jpg test/fail/png test/fail/pnm';
 my $images      = "${images_ok} ${images_fail}";
 my $has_help    = 0;
-
-my $feh_name = $ENV{'PACKAGE'};
 
 # These tests are meant to run non-interactively and without X.
 # make sure they are capable of doing so.

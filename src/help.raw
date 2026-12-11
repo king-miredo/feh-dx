@@ -21,6 +21,8 @@ OPTIONS
  -f, --filelist FILE       Load/save images from/to the FILE filelist
  -|, --start-at FILENAME   Start at FILENAME in the filelist
                            (feh-dx: default when a single local file arg is given)
+     --no-dir-expand       Do not load a single file's directory (batch modes
+                           never expand a single file)
  -p, --preload             Remove unloadable files from the internal filelist
                            before attempting to display anything
  -., --scale-down          Automatically scale down images to fit screen size

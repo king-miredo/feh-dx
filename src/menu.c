@@ -1187,6 +1187,9 @@ void feh_menu_cb_opt_fullscreen(feh_menu * m, feh_menu_item * i)
 		m->fehwin->full_screen = FALSE;
 
 	if (m->fehwin->full_screen) {
+		/* feh-dx: query the real geometry; winwid->x/y may be stale if the
+		 * window manager moved the window. */
+		winwidget_get_geometry(m->fehwin, NULL);
 		m->fehwin->old_w = m->fehwin->w;
 		m->fehwin->old_h = m->fehwin->h;
 		m->fehwin->old_x = m->fehwin->x;
@@ -1283,15 +1286,25 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 		case CB_EXIT:
 			winwidget_destroy_all();
 			break;
-		case CB_RESET:
-			if (m->fehwin->has_rotated) {
+		case CB_RESET: {
+			int need_dims = m->fehwin->has_rotated || (m->fehwin->orient % 2);
+
+			winwidget_reset_image(m->fehwin);
+			if (need_dims) {
+				/* feh-dx: view rotation swaps im_w/im_h without touching the
+				 * source pixels, so restore the real dimensions on reset. */
 				m->fehwin->im_w = gib_imlib_image_get_width(m->fehwin->im);
 				m->fehwin->im_h = gib_imlib_image_get_height(m->fehwin->im);
+				if (m->fehwin->file && m->fehwin->file->data
+						&& FEH_FILE(m->fehwin->file->data)->info) {
+					FEH_FILE(m->fehwin->file->data)->info->width = m->fehwin->im_w;
+					FEH_FILE(m->fehwin->file->data)->info->height = m->fehwin->im_h;
+				}
 				winwidget_resize(m->fehwin, m->fehwin->im_w, m->fehwin->im_h, 0);
 			}
-			winwidget_reset_image(m->fehwin);
 			winwidget_render_image(m->fehwin, 1, 0);
 			break;
+		}
 		case CB_RELOAD:
 			feh_reload_image(m->fehwin, 0, 1);
 			break;

@@ -9,6 +9,7 @@ use Test::More tests => 70;
 use Time::HiRes qw/sleep/;
 
 my $scr_dir = '/tmp/feh-test-scr';
+my $feh = -x 'src/feh-dx' ? 'src/feh-dx' : ($ENV{PACKAGE} // 'feh-dx');
 my ( $pid_xnest, $pid_twm );
 
 $ENV{HOME} = 'test';
@@ -17,8 +18,8 @@ sub set_bg {
 	my ( $mode, $file ) = @_;
 
 	ok(
-		system("feh --bg-${mode} test/bg/${file}") == 0,
-		"Ran feh --bg-${mode} test/bg/${file}"
+		system("${feh} --bg-${mode} test/bg/${file}") == 0,
+		"Ran ${feh} --bg-${mode} test/bg/${file}"
 	);
 }
 
@@ -79,4 +80,4 @@ kill( 15, $pid_xnest );
 sleep(0.2);
 
 unlink("${scr_dir}/feh_${$}.png");
-unlink('test/.fehbg');
+unlink('test/.feh-dxbg');

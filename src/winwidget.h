@@ -109,6 +109,8 @@ struct __winwidget {
 	unsigned char orient; /* 0,1,2,3 => 0/90/180/270 */
 	unsigned char flip;   /* vertical flip */
 	unsigned char mirror; /* horizontal flip */
+	Imlib_Image view_cache;
+	Imlib_Image view_cache_src;
 	enum win_type type;
 	unsigned char had_resize, full_screen;
 	Imlib_Image im;
@@ -195,6 +197,7 @@ double feh_calc_needed_zoom(double *zoom, int orig_w, int orig_h, int dest_w, in
 void feh_debug_print_winwid(winwidget winwid);
 winwidget winwidget_get_first_window_of_type(unsigned int type);
 void winwidget_reset_image(winwidget winwid);
+void winwidget_clear_view_cache(winwidget winwid);
 void winwidget_sanitise_offsets(winwidget winwid);
 void winwidget_size_to_image(winwidget winwid);
 void winwidget_render_image_cached(winwidget winwid);

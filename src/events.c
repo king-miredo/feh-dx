@@ -630,14 +630,19 @@ static void feh_event_handle_MotionNotify(XEvent * ev)
 			if (!winwid->has_rotated) {
 				Imlib_Image temp;
 
-				temp = gib_imlib_create_rotated_image(winwid->im, 0.0);
-				if (temp != NULL) {
-					winwid->im_w = gib_imlib_image_get_width(temp);
-					winwid->im_h = gib_imlib_image_get_height(temp);
-					gib_imlib_free_image_and_decache(temp);
-					if (!winwid->full_screen && !opt.geom_flags)
-						winwidget_resize(winwid, winwid->im_w, winwid->im_h, 0);
+				if (winwid->orient || winwid->flip || winwid->mirror) {
+					/* feh-dx: im_w/im_h already reflect the view transform */
 					winwid->has_rotated = 1;
+				} else {
+					temp = gib_imlib_create_rotated_image(winwid->im, 0.0);
+					if (temp != NULL) {
+						winwid->im_w = gib_imlib_image_get_width(temp);
+						winwid->im_h = gib_imlib_image_get_height(temp);
+						gib_imlib_free_image_and_decache(temp);
+						if (!winwid->full_screen && !opt.geom_flags)
+							winwidget_resize(winwid, winwid->im_w, winwid->im_h, 0);
+						winwid->has_rotated = 1;
+					}
 				}
 			}
 			winwid->im_angle = (ev->xmotion.x - winwid->w / 2) / ((double) winwid->w / 2) * 3.1415926535;
@@ -665,6 +670,7 @@ static void feh_event_handle_MotionNotify(XEvent * ev)
 				ptr = winwid->im;
 				winwid->im = temp;
 				winwidget_render_image(winwid, 0, 1);
+				winwidget_clear_view_cache(winwid);
 				gib_imlib_free_image_and_decache(winwid->im);
 				winwid->im = ptr;
 			}
