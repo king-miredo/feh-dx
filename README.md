@@ -1,3 +1,28 @@
+# feh-dx
+
+## About
+
+There are a bunch of things that always bothered me about feh, so I went and changed them.
+
+Based on *feh-reloaded*, which adds support for animation playback. The original readme for feh-reloaded is at the bottom of this file.
+
+You know, I never did figure out what the "dx" was supposed to be, it just sounded cool. It isn't "deluxe".
+
+## Changes
+
+* images fit to window area by default
+* default window size is now 75% of screen area
+* menu options to copy image/path to clipboard
+* new default keybinds (you can of course still change them)
+* spacebar toggles between fit to window area and 100% zoom
+* separate config from feh (due to the rather large amount of changes)
+
+It's still feh, but built around being able to navigate through a folder of images. There remain quite a few reasons why you would want to have feh or feh-reloaded still installed, mostly related to scripts that use feh to do something, but feh-dx is designed for comfortable interactive viewing of folders full of images.
+
+---
+
+Original feh-reloaded README:
+
 # feh-reloaded
 
 [![Build Status](https://github.com/MANICX100/feh-reloaded/actions/workflows/c.yml/badge.svg)](https://github.com/MANICX100/feh-reloaded/actions/workflows/c.yml)
