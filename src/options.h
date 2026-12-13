@@ -70,6 +70,7 @@ struct __fehoptions {
 	unsigned char unloadables;
 	unsigned char reverse;
 	unsigned char no_menus;
+	unsigned char menu_keys;
 	unsigned char scale_down;
 	unsigned char bgmode;
 	unsigned char xinerama;
@@ -259,6 +260,8 @@ OPTION_auto_reload,
 OPTION_class,
 OPTION_no_conversion_cache,
 OPTION_window_id,
+OPTION_menu_keys,
+OPTION_no_menu_keys,
 };
 
 //typedef enum __fehoption fehoption;

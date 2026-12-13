@@ -636,6 +636,20 @@ Use
 .Pq truetype, with size, like Qq NotoSans-Medium/12
 as menu font.
 .
+.It Cm \-\-menu\-keys
+.
+Show the configured key bindings next to matching menu items.
+This is the default.
+.
+.It Cm \-\-no\-menu\-keys
+.
+Hide key binding hints in menus.
+You can also toggle this from the
+.Qq Show Keybindings
+entry in the
+.Qq Options
+menu.
+.
 .It Cm \-\-min\-dimension Ar width No x Ar height
 .
 Only show images with width >=

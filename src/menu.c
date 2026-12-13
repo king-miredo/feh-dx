@@ -88,6 +88,7 @@ enum {
 	CB_OPT_AUTO_ZOOM,
 	CB_OPT_KEEP_ZOOM_VP,
 	CB_OPT_ALIASING,
+	CB_OPT_MENU_KEYS,
 	CB_COPY_IMAGE,
 	CB_COPY_PATH
 };
@@ -579,6 +580,8 @@ feh_menu_item *feh_menu_add_entry(feh_menu * m, char *text, char *submenu,
 	mi->func_gen_sub = NULL;
 	mi->next = NULL;
 	mi->prev = NULL;
+	mi->keyhint[0] = '\0';
+	mi->key_x = 0;
 
 	if (!m->items)
 		m->items = mi;
@@ -593,6 +596,59 @@ feh_menu_item *feh_menu_add_entry(feh_menu * m, char *text, char *submenu,
 	}
 	m->calc = 1;
 	return(mi);
+}
+
+static int feh_menu_item_key_event(feh_menu_item *i)
+{
+	switch (i->action) {
+		case CB_FIT:
+			return EVENT_size_to_image;
+		case CB_RELOAD:
+			return EVENT_reload_image;
+		case CB_SAVE_IMAGE:
+			return EVENT_save_image;
+		case CB_SAVE_FILELIST:
+			return EVENT_save_filelist;
+		case CB_COPY_IMAGE:
+		case CB_COPY_PATH:
+			return -1;
+		case CB_CLOSE:
+			return EVENT_close;
+		case CB_EXIT:
+			return EVENT_quit;
+		case CB_REMOVE:
+		case CB_REMOVE_THUMB:
+			return EVENT_remove;
+		case CB_DELETE:
+		case CB_DELETE_THUMB:
+			return EVENT_delete;
+		case CB_EDIT_ROTATE:
+			if (i->data == 1)
+				return EVENT_orient_1;
+			if (i->data == 3)
+				return EVENT_orient_3;
+			return -1;
+		case CB_EDIT_MIRROR:
+			return EVENT_mirror;
+		case CB_EDIT_FLIP:
+			return EVENT_flip;
+		case CB_OPT_AUTO_ZOOM:
+			return EVENT_toggle_auto_zoom;
+		case CB_OPT_DRAW_FILENAME:
+			return EVENT_toggle_filenames;
+		case CB_OPT_DRAW_ACTIONS:
+			return EVENT_toggle_actions;
+		case CB_OPT_FREEZE_WINDOW:
+			return EVENT_toggle_fixed_geometry;
+		case CB_OPT_FULLSCREEN:
+			return EVENT_toggle_fullscreen;
+		case CB_OPT_KEEP_ZOOM_VP:
+			return EVENT_toggle_keep_vp;
+		case CB_OPT_ALIASING:
+			return EVENT_toggle_aliasing;
+		default:
+			return -1;
+	}
 }
 
 void feh_menu_entry_get_size(feh_menu_item * i, int *w, int *h)
@@ -615,8 +671,9 @@ void feh_menu_calc_size(feh_menu * m)
 {
 	int prev_w, prev_h;
 	feh_menu_item *i;
-	int max_w = 0, max_h = 0, next_w = 0;
+	int max_w = 0, max_h = 0, next_w = 0, max_key_w = 0;
 	int toggle_w = 1;
+	int key_w = 0;
 
 	prev_w = m->w;
 	prev_h = m->h;
@@ -624,6 +681,23 @@ void feh_menu_calc_size(feh_menu * m)
 
 	for (i = m->items; i; i = i->next) {
 		int w, h;
+		int event;
+
+		i->keyhint[0] = '\0';
+		if (opt.menu_keys && i->text) {
+			event = feh_menu_item_key_event(i);
+			if ((event >= 0) && feh_key_action_string(event,
+					i->keyhint, sizeof(i->keyhint))) {
+				int kw, kh;
+
+				gib_imlib_get_text_size(opt.menu_fn, i->keyhint,
+						NULL, &kw, &kh, IMLIB_TEXT_TO_RIGHT);
+				if (kw > max_key_w)
+					max_key_w = kw;
+				if (kh > max_h)
+					max_h = kh;
+			}
+		}
 
 		feh_menu_entry_get_size(i, &w, &h);
 		if (w > max_w)
@@ -642,14 +716,19 @@ void feh_menu_calc_size(feh_menu * m)
 		}
 	}
 
+	if (max_key_w)
+		key_w = FEH_MENUITEM_KEY_GAP + max_key_w;
+
 	m->h = FEH_MENU_PAD_TOP;
 	for (i = m->items; i; i = i->next) {
 		i->x = FEH_MENU_PAD_LEFT;
 		i->y = m->h;
-		i->w = max_w + toggle_w + next_w;
+		i->w = max_w + toggle_w + next_w + key_w;
 		i->toggle_x = 1;
 		i->text_x = i->toggle_x + toggle_w;
-		i->sub_x = i->text_x + max_w;
+		i->key_x = i->text_x + max_w +
+			(max_key_w ? FEH_MENUITEM_KEY_GAP : 0);
+		i->sub_x = i->text_x + max_w + key_w;
 		if (i->text)
 			i->h = max_h;
 		else
@@ -657,7 +736,8 @@ void feh_menu_calc_size(feh_menu * m)
 		m->h += i->h;
 	}
 	m->h += FEH_MENU_PAD_BOTTOM;
-	m->w = next_w + toggle_w + max_w + FEH_MENU_PAD_LEFT + FEH_MENU_PAD_RIGHT;
+	m->w = next_w + toggle_w + max_w + key_w
+		+ FEH_MENU_PAD_LEFT + FEH_MENU_PAD_RIGHT;
 
 	if ((prev_w != m->w) || (prev_h != m->h)) {
 		if (m->pmap)
@@ -690,6 +770,23 @@ void feh_menu_calc_size(feh_menu * m)
 	return;
 }
 
+static void feh_menu_refresh_keyhints(void)
+{
+	feh_menu_list *l;
+
+	for (l = menus; l; l = l->next) {
+		l->menu->calc = 1;
+		l->menu->needs_redraw = 1;
+		if (l->menu->visible) {
+			feh_menu_calc_size(l->menu);
+			l->menu->updates = imlib_update_append_rect(
+					l->menu->updates, 0, 0,
+					l->menu->w, l->menu->h);
+			feh_menu_redraw(l->menu);
+		}
+	}
+}
+
 void feh_menu_draw_item(feh_menu_item * i, Imlib_Image im, int ox, int oy)
 {
 	D(("drawing item %p (text %s)\n", i, i->text));
@@ -710,6 +807,13 @@ void feh_menu_draw_item(feh_menu_item * i, Imlib_Image im, int ox, int oy)
 		gib_imlib_text_draw(im, opt.menu_fn, NULL,
 				i->x - ox + i->text_x, i->y - oy + FEH_MENUITEM_PAD_TOP,
 				i->text, IMLIB_TEXT_TO_RIGHT, 0, 0, 0, 255);
+		if (i->keyhint[0]) {
+			D(("key hint %s\n", i->keyhint));
+			gib_imlib_text_draw(im, opt.menu_fn, NULL,
+					i->x - ox + i->key_x,
+					i->y - oy + FEH_MENUITEM_PAD_TOP,
+					i->keyhint, IMLIB_TEXT_TO_RIGHT, 0, 0, 0, 255);
+		}
 		if (i->submenu) {
 			D(("submenu item\n"));
 			feh_menu_draw_submenu_at(i->x + i->sub_x,
@@ -1452,6 +1556,11 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 			opt.force_aliasing = MENU_ITEM_IS_ON(i) ? 0 : 1;
 			winwidget_rerender_all(0);
 			break;
+		case CB_OPT_MENU_KEYS:
+			MENU_ITEM_TOGGLE(i);
+			opt.menu_keys = MENU_ITEM_IS_ON(i) ? 1 : 0;
+			feh_menu_refresh_keyhints();
+			break;
 	}
 	return;
 }
@@ -1511,6 +1620,8 @@ static feh_menu *feh_menu_func_gen_options(feh_menu * m)
 				CB_OPT_KEEP_ZOOM_VP, 0, NULL, opt.keep_zoom_vp);
 	feh_menu_add_toggle_entry(mm, "Smooth Scaling", NULL,
 				CB_OPT_ALIASING, 0, NULL, !opt.force_aliasing);
+	feh_menu_add_toggle_entry(mm, "Show Keybindings", NULL,
+				CB_OPT_MENU_KEYS, 0, NULL, opt.menu_keys);
 
 	feh_menu_add_entry(mm, NULL, NULL, 0, 0, NULL);
 

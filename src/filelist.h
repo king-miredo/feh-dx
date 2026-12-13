@@ -88,6 +88,17 @@ void feh_file_info_free(feh_file_info * info);
 gib_list *feh_file_rm_and_free(gib_list * list, gib_list * file);
 int file_selector_all(const struct dirent *unused);
 void add_file_to_filelist_recursively(char *origpath, unsigned char level);
+/* feh-dx: background directory scanning for the slideshow viewer */
+void feh_scan_set_deferred(int enabled);
+int feh_scan_pending(void);
+void feh_scan_start(void);
+int feh_scan_poll(void);
+int feh_scan_finished(void);
+feh_file *feh_scan_take_preview(void);
+int feh_scan_found_count(void);
+void feh_scan_get_status(char *buf, size_t len);
+void feh_scan_discard_previews(void);
+void feh_scan_cancel(void);
 void add_file_to_rm_filelist(char *file);
 void delete_rm_files(void);
 gib_list *feh_file_info_preload(gib_list * list, int load_images);

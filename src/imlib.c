@@ -1458,6 +1458,44 @@ void feh_draw_zoom(winwidget w)
 	return;
 }
 
+void feh_draw_status(winwidget w, char *text)
+{
+	static Imlib_Font fn = NULL;
+	int tw = 0, th = 0;
+	Imlib_Image im = NULL;
+	int x, y;
+
+	if (!w || !w->win || !text || !*text)
+		return;
+
+	fn = feh_load_font(w);
+
+	gib_imlib_get_text_size(fn, text, NULL, &tw, &th, IMLIB_TEXT_TO_RIGHT);
+
+	tw += 3;
+	th += 3;
+	im = imlib_create_image(tw, th);
+	if (!im)
+		eprintf("Couldn't create status image. Out of memory?");
+
+	feh_imlib_image_fill_text_bg(im, tw, th);
+
+	gib_imlib_text_draw(im, fn, NULL, 2, 2, text, IMLIB_TEXT_TO_RIGHT, 0, 0, 0, 255);
+	gib_imlib_text_draw(im, fn, NULL, 1, 1, text, IMLIB_TEXT_TO_RIGHT, 255, 255, 255, 255);
+
+	x = (w->w - tw) / 2;
+	y = (w->h - th) / 2;
+	if (x < 0)
+		x = 0;
+	if (y < 0)
+		y = 0;
+
+	gib_imlib_render_image_on_drawable(w->bg_pmap, im, x, y, 1, 1, 0);
+	gib_imlib_free_image_and_decache(im);
+	return;
+}
+
+
 void im_weprintf(winwidget w, char *fmt, ...)
 {
 	va_list args;

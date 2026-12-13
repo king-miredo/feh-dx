@@ -54,6 +54,7 @@ void init_parse_options(int argc, char **argv)
 	opt.use_conversion_cache = 1;
 	opt.jump_on_resort = 0;        /* feh-dx: stay on same file when resorting */
 	opt.zoom_mode = ZOOM_MODE_MAX; /* feh-dx: fit image to window by default (up/down) */
+	opt.menu_keys = 1;             /* feh-dx: show keybind hints in menus by default */
 #ifdef HAVE_INOTIFY
 	opt.auto_reload = 1;
 #endif				/* HAVE_INOTIFY */
@@ -117,12 +118,17 @@ void init_parse_options(int argc, char **argv)
 	D(("Options parsed\n"));
 
 	filelist_len = gib_list_length(filelist);
-	if (!filelist_len)
+	if (!filelist_len && !feh_scan_pending())
 		show_mini_usage();
 
 	check_options();
 
-	feh_prepare_filelist();
+	/*
+	 * feh-dx: when a background scan is pending, sorting/preloading is done
+	 * once the scan has finished (see init_slideshow_mode()).
+	 */
+	if (!feh_scan_pending())
+		feh_prepare_filelist();
 	return;
 }
 
@@ -359,6 +365,8 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 		{"customlist"    , 1, 0, OPTION_customlist},
 		{"menu-font"     , 1, 0, OPTION_menu_font},
 		{"no-menus"      , 0, 0, OPTION_no_menus},
+		{"menu-keys"     , 0, 0, OPTION_menu_keys},
+		{"no-menu-keys"  , 0, 0, OPTION_no_menu_keys},
 		{"output-only"   , 1, 0, OPTION_output_only},
 		{"cache-thumbnails", 0, 0, OPTION_cache_thumbnails},
 		{"reload"        , 1, 0, OPTION_reload},
@@ -528,6 +536,12 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 			break;
 		case OPTION_no_menus:
 			opt.no_menus = 1;
+			break;
+		case OPTION_menu_keys:
+			opt.menu_keys = 1;
+			break;
+		case OPTION_no_menu_keys:
+			opt.menu_keys = 0;
 			break;
 		case OPTION_output_only:
 			opt.output = 1;
@@ -886,6 +900,20 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 	}
 
 	/* Now the leftovers, which must be files */
+	/*
+	 * feh-dx: in the plain slideshow viewer, defer the recursive directory
+	 * walk to a background thread so a window can appear immediately and
+	 * progress can be shown.  Batch/query modes still need the complete list
+	 * before doing anything, so they stay synchronous.
+	 */
+	int defer = finalrun && opt.display
+		&& !opt.multiwindow && !opt.index && !opt.thumbs
+		&& !opt.list && !opt.customlist
+		&& !opt.loadables && !opt.unloadables
+		&& !opt.bgmode && !opt.output && !opt.filelistfile;
+
+	feh_scan_set_deferred(defer);
+
 	if (optind < argc) {
 		/* feh-dx: make --start-at behavior the default for a single local file argument.
 		 * This loads the containing directory and starts at the specified file.
@@ -966,6 +994,8 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 			add_file_to_filelist_recursively(".", FILELIST_FIRST);
 		}
 	}
+
+	feh_scan_set_deferred(0);
 
 	/* So that we can safely be called again */
 	optind = 0;

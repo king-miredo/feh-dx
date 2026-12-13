@@ -31,6 +31,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "events.h"
 #include "timers.h"
 
+#include <X11/cursorfont.h>
+
 #ifdef HAVE_INOTIFY
 #include <sys/inotify.h>
 #endif
@@ -67,6 +69,7 @@ static winwidget winwidget_allocate(void)
 	ret->name = NULL;
 	ret->file = NULL;
 	ret->errstr = NULL;
+	ret->status_text = NULL;
 	ret->type = WIN_TYPE_UNSET;
 	ret->visible = 0;
 	ret->caption_entry = 0;
@@ -126,6 +129,77 @@ winwidget winwidget_create_from_image(Imlib_Image im, char type)
 	winwidget_render_image(ret, 1, 0);
 
 	return(ret);
+}
+
+winwidget winwidget_create_loading(void)
+{
+	winwidget ret = NULL;
+
+	ret = winwidget_allocate();
+	ret->type = WIN_TYPE_SLIDESHOW;
+
+	if (opt.full_screen)
+		ret->full_screen = True;
+
+	/* Same default size as a normal viewer window; the image will be fitted
+	 * once it has been decoded. */
+	ret->w = (scr->width * 3) / 4;
+	ret->h = (scr->height * 3) / 4;
+
+	winwidget_create_window(ret, ret->w, ret->h);
+	winwidget_set_status(ret, "Loading...");
+
+	return(ret);
+}
+
+void winwidget_set_status(winwidget winwid, const char *text)
+{
+	if (!winwid)
+		return;
+
+	if (winwid->status_text)
+		free(winwid->status_text);
+
+	winwid->status_text = text ? estrdup((char *)text) : NULL;
+
+	if (!winwid->im)
+		winwidget_render_status(winwid);
+	else if (winwid->win)
+		XFlush(disp);
+}
+
+void winwidget_render_status(winwidget winwid)
+{
+	if (!winwid || !winwid->win)
+		return;
+
+	winwidget_setup_pixmaps(winwid);
+	feh_draw_checks(winwid);
+	if (winwid->status_text)
+		feh_draw_status(winwid, winwid->status_text);
+
+	XSetWindowBackgroundPixmap(disp, winwid->win, winwid->bg_pmap);
+	XClearWindow(disp, winwid->win);
+	XFlush(disp);
+}
+
+void winwidget_set_busy(winwidget winwid, int busy)
+{
+	static Cursor watch = None;
+
+	if (!winwid || !winwid->win)
+		return;
+
+	if (busy) {
+		if (watch == None)
+			watch = XCreateFontCursor(disp, XC_watch);
+		XDefineCursor(disp, winwid->win, watch);
+	} else {
+		XUndefineCursor(disp, winwid->win);
+		if (opt.hide_pointer)
+			winwidget_set_pointer(winwid, 0);
+	}
+	XFlush(disp);
 }
 
 winwidget winwidget_create_from_file(gib_list * list, char type)
@@ -544,6 +618,12 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 	unsigned char view_flip = winwid->flip;
 	unsigned char view_mirror = winwid->mirror;
 
+	/* feh-dx: a window may exist before its first image (loading surface). */
+	if (!winwid->im) {
+		winwidget_render_status(winwid);
+		return;
+	}
+
 	if (!winwid->full_screen && resize) {
 		if (opt.default_zoom) {
 			winwid->zoom = 0.01 * opt.default_zoom;
@@ -843,6 +923,8 @@ void winwidget_destroy(winwidget winwid)
 	winwidget_destroy_xwin(winwid);
 	if (winwid->name)
 		free(winwid->name);
+	if (winwid->status_text)
+		free(winwid->status_text);
 	if (winwid->gc)
 		XFreeGC(disp, winwid->gc);
 #ifdef IMLIB_IMAGE_ANIMATED

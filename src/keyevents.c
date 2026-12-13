@@ -257,6 +257,141 @@ void init_keyevents(void) {
 	fclose(conf);
 }
 
+static const char *feh_key_sym_name(unsigned int sym)
+{
+	static char printable[2];
+
+	switch (sym) {
+		case XK_Left:
+			return "Left";
+		case XK_Right:
+			return "Right";
+		case XK_Up:
+			return "Up";
+		case XK_Down:
+			return "Down";
+		case XK_Page_Up:
+			return "PageUp";
+		case XK_Page_Down:
+			return "PageDown";
+		case XK_Home:
+			return "Home";
+		case XK_End:
+			return "End";
+		case XK_Return:
+			return "Enter";
+		case XK_Escape:
+			return "Esc";
+		case XK_BackSpace:
+			return "Backspace";
+		case XK_Delete:
+			return "Delete";
+		case XK_Insert:
+			return "Insert";
+		case XK_Tab:
+			return "Tab";
+		case XK_space:
+			return "Space";
+		case XK_KP_Left:
+			return "KP Left";
+		case XK_KP_Right:
+			return "KP Right";
+		case XK_KP_Up:
+			return "KP Up";
+		case XK_KP_Down:
+			return "KP Down";
+		case XK_KP_Page_Up:
+			return "KP PageUp";
+		case XK_KP_Page_Down:
+			return "KP PageDown";
+		case XK_KP_Home:
+			return "KP Home";
+		case XK_KP_End:
+			return "KP End";
+		case XK_KP_Begin:
+			return "KP 5";
+		case XK_KP_Enter:
+			return "KP Enter";
+		case XK_KP_Add:
+			return "KP +";
+		case XK_KP_Subtract:
+			return "KP -";
+		case XK_KP_Multiply:
+			return "KP *";
+		case XK_KP_Divide:
+			return "KP /";
+	}
+
+	if ((sym >= XK_space) && (sym <= XK_asciitilde)) {
+		printable[0] = (char) sym;
+		printable[1] = '\0';
+		return printable;
+	}
+
+	return XKeysymToString(sym);
+}
+
+static void feh_key_append(char *buf, size_t len, const char *text)
+{
+	size_t used;
+
+	if (!buf || !len)
+		return;
+
+	used = strlen(buf);
+	if (used + 1 >= len)
+		return;
+	strncat(buf, text, len - used - 1);
+}
+
+char *feh_key_action_string(int action, char *buf, size_t len)
+{
+	fehkey *key;
+	int i;
+
+	if (!buf || !len)
+		return NULL;
+
+	buf[0] = '\0';
+	if ((action < 0) || (action >= EVENT_LIST_END))
+		return NULL;
+
+	key = &keys[action];
+	for (i = 0; i < 3; i++) {
+		char part[64];
+		unsigned int state;
+		const char *name;
+
+		if (!key->keysyms[i])
+			break;
+
+		name = feh_key_sym_name(key->keysyms[i]);
+		if (!name)
+			continue;
+
+		part[0] = '\0';
+		state = key->keystates[i];
+		if (state & ControlMask)
+			feh_key_append(part, sizeof(part), "Ctrl+");
+		if (state & ShiftMask)
+			feh_key_append(part, sizeof(part), "Shift+");
+		if (state & Mod1Mask)
+			feh_key_append(part, sizeof(part), "Alt+");
+		if (state & Mod4Mask)
+			feh_key_append(part, sizeof(part), "Super+");
+		feh_key_append(part, sizeof(part), name);
+
+		if (buf[0])
+			feh_key_append(buf, len, ", ");
+		feh_key_append(buf, len, part);
+
+		if (strlen(buf) + 1 >= len)
+			break;
+	}
+
+	return buf[0] ? buf : NULL;
+}
+
 static short feh_is_kp(unsigned int key_index, unsigned int state,
 		unsigned int sym, unsigned int button) {
 	int i;

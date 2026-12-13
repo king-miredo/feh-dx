@@ -123,3 +123,24 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   PNG failed and the menu reported that no clipboard helper was available.
   The temporary directory now gets a trailing slash before calling
   `feh_unique_filename()`.  Verified with `wl-copy` under KWin/Wayland.
+
+## Round 6: deferred directory scanning and menu key hints
+
+- **Background directory scanning / loading feedback.**
+  - Directory enumeration and `stat()` now run in a background worker thread instead of blocking startup.
+  - The normal viewer window is created immediately with a checkerboard background and status text
+    (e.g. `(... files found, scanning...)`) while the directory is being scanned.
+  - The first loadable image found is previewed as soon as possible and kept as the current image
+    when the scan finishes (unless `--start-at` selects another file).
+  - Scan progress is shown in the window title and centered status text; the busy cursor is used
+    during scanning.
+  - Batch modes (`--list`, `--customlist`, `--index`, thumbnails, montage, background, output,
+    actions, etc.) still use synchronous file-list preparation.
+- **Configured key bindings in menus.**
+  - Menu items now show the active binding(s) from the feh-dx key configuration, right-aligned
+    (for example `Exit    Esc, q`, `Reload    r`, `Fullscreen    f`).
+  - Added an Options menu toggle, **Show Keybindings**, to hide/show the hints at runtime.
+  - Added `--menu-keys` (default) and `--no-menu-keys` command-line options.
+  - Hints are generated from the live `keys[]` table, so custom bindings from the feh-dx keys file
+    are reflected automatically.
+- **Build validation:** `make -j4` completes without warnings.

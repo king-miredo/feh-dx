@@ -124,6 +124,7 @@ struct __winwidget {
 	gib_list *file;
 	unsigned char visible;
 	char *errstr;
+	char *status_text;	/* feh-dx: loading/scanning message */
 
 	/* panning, zooming, etc. */
 	unsigned char mode;
@@ -189,6 +190,10 @@ int winwidget_get_height(winwidget winwid);
 winwidget winwidget_get_from_window(Window win);
 winwidget winwidget_create_from_file(gib_list * filename, char type);
 winwidget winwidget_create_from_image(Imlib_Image im, char type);
+winwidget winwidget_create_loading(void);
+void winwidget_set_status(winwidget winwid, const char *text);
+void winwidget_render_status(winwidget winwid);
+void winwidget_set_busy(winwidget winwid, int busy);
 void winwidget_rename(winwidget winwid, char *newname);
 void winwidget_destroy(winwidget winwid);
 void winwidget_create_window(winwidget ret, int w, int h);

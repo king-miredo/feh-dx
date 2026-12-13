@@ -30,6 +30,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "options.h"
 #include "utils.h"
 
+#include <pthread.h>
+
 #ifdef HAVE_LIBCURL
 #include <curl/curl.h>
 #endif
@@ -40,6 +42,34 @@ int filelist_len = 0;
 gib_list *current_file = NULL;
 
 static gib_list *rm_filelist = NULL;
+
+/*
+ * feh-dx: deferred (background) directory scanning.
+ *
+ * When the slideshow viewer is started with directory arguments, the initial
+ * recursive scan can take a long time, especially on slow or remote
+ * filesystems.  Instead of blocking before any window exists, top-level paths
+ * are queued here and walked by a worker thread.  The worker hands completed
+ * feh_file objects to the main thread through a mutex-protected queue; the
+ * main thread merges them into the global filelist and keeps the UI alive.
+ *
+ * Only the worker touches scan_roots/scan_pending/scan_status.  The global
+ * filelist is only ever modified by the main thread.
+ */
+static pthread_mutex_t scan_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t scan_thread;
+static int scan_started = 0;
+static int scan_done = 0;
+static int scan_canceled = 0;
+static int scan_deferred = 0;
+static gib_list *scan_roots = NULL;
+static gib_list *scan_roots_tail = NULL;
+static gib_list *scan_pending = NULL;
+static gib_list *scan_pending_tail = NULL;
+static gib_list *scan_preview_q = NULL;
+static gib_list *scan_preview_tail = NULL;
+static int scan_found = 0;
+static char scan_status[PATH_MAX] = "";
 
 feh_file *feh_file_new(char *filename)
 {
@@ -194,8 +224,78 @@ static void add_stdin_to_filelist(void)
 }
 
 
-/* Recursive */
-void add_file_to_filelist_recursively(char *origpath, unsigned char level)
+typedef void (*feh_file_sink)(const char *path, void *data);
+
+static void file_sink_global(const char *path, void *data)
+{
+	(void) data;
+	filelist = gib_list_add_front(filelist, feh_file_new((char *) path));
+}
+
+static void scan_set_status(const char *path)
+{
+	pthread_mutex_lock(&scan_mutex);
+	if (!scan_canceled) {
+		strncpy(scan_status, path, sizeof(scan_status) - 1);
+		scan_status[sizeof(scan_status) - 1] = '\0';
+	}
+	pthread_mutex_unlock(&scan_mutex);
+}
+
+static void file_sink_scan(const char *path, void *data)
+{
+	feh_file *f;
+	gib_list *l, *p;
+
+	(void) data;
+
+	f = feh_file_new((char *) path);
+
+	pthread_mutex_lock(&scan_mutex);
+	if (scan_canceled) {
+		pthread_mutex_unlock(&scan_mutex);
+		feh_file_free(f);
+		return;
+	}
+
+	l = gib_list_new();
+	l->data = f;
+	if (scan_pending_tail) {
+		scan_pending_tail->next = l;
+		l->prev = scan_pending_tail;
+	} else {
+		scan_pending = l;
+	}
+	scan_pending_tail = l;
+
+	/*
+	 * Separate queue for preview candidates: the main thread pops one per
+	 * poll until an image can actually be decoded, so unloadable files do
+	 * not stall the first preview.
+	 */
+	p = gib_list_new();
+	p->data = f;
+	if (scan_preview_tail) {
+		scan_preview_tail->next = p;
+		p->prev = scan_preview_tail;
+	} else {
+		scan_preview_q = p;
+	}
+	scan_preview_tail = p;
+
+	scan_found++;
+
+	pthread_mutex_unlock(&scan_mutex);
+}
+
+/*
+ * Shared recursive directory walk.  The original code always inserted files
+ * at the front of the global filelist; keeping the same insertion order keeps
+ * sorting and --reverse behaviour identical between synchronous and
+ * background scans.
+ */
+static void filelist_traverse(char *origpath, unsigned char level,
+		feh_file_sink sink, void *sink_data, int report_progress)
 {
 	struct stat st;
 	char *path;
@@ -216,12 +316,16 @@ void add_file_to_filelist_recursively(char *origpath, unsigned char level)
 
 		if (path_is_url(path)) {
 			D(("Adding url %s to filelist\n", path));
-			filelist = gib_list_add_front(filelist, feh_file_new(path));
+			sink(path, sink_data);
 			/* We'll download it later... */
 			free(path);
 			return;
 		} else if ((len == 1) && (path[0] == '-')) {
 			D(("Adding temporary file for stdin (-) to filelist\n"));
+			/*
+			 * stdin handling mutates the global filelist, so it is only
+			 * used by the synchronous path (the scanner never queues "-").
+			 */
 			add_stdin_to_filelist();
 			free(path);
 			return;
@@ -246,6 +350,9 @@ void add_file_to_filelist_recursively(char *origpath, unsigned char level)
 		int cnt, n;
 
 		D(("It is a directory\n"));
+
+		if (report_progress)
+			scan_set_status(path);
 
 		if ((dir = opendir(path)) == NULL) {
 			if (!opt.quiet)
@@ -273,9 +380,11 @@ void add_file_to_filelist_recursively(char *origpath, unsigned char level)
 					/* This ensures we go down one level even if not fully recursive
 					   - this way "feh some_dir" expands to some_dir's contents */
 					if (opt.recursive)
-						add_file_to_filelist_recursively(newfile, FILELIST_CONTINUE);
+						filelist_traverse(newfile, FILELIST_CONTINUE,
+								sink, sink_data, report_progress);
 					else
-						add_file_to_filelist_recursively(newfile, FILELIST_LAST);
+						filelist_traverse(newfile, FILELIST_LAST,
+								sink, sink_data, report_progress);
 
 					free(newfile);
 				}
@@ -286,10 +395,232 @@ void add_file_to_filelist_recursively(char *origpath, unsigned char level)
 		closedir(dir);
 	} else if (S_ISREG(st.st_mode)) {
 		D(("Adding regular file %s to filelist\n", path));
-		filelist = gib_list_add_front(filelist, feh_file_new(path));
+		sink(path, sink_data);
 	}
 	free(path);
 	return;
+}
+
+static void *scan_thread_main(void *data);
+static void feh_scan_queue_root(const char *path);
+
+/* Recursive */
+void add_file_to_filelist_recursively(char *origpath, unsigned char level)
+{
+	/*
+	 * feh-dx: for the slideshow viewer, top-level paths are handed to the
+	 * background scanner instead of being walked here.  "-" is kept
+	 * synchronous because it needs to read stdin and creates a temp file.
+	 */
+	if (scan_deferred && level == FILELIST_FIRST
+			&& !(origpath && origpath[0] == '-' && origpath[1] == '\0')) {
+		feh_scan_queue_root(origpath);
+		return;
+	}
+
+	filelist_traverse(origpath, level, file_sink_global, NULL, 0);
+	return;
+}
+
+static void *scan_thread_main(void *data)
+{
+	(void) data;
+
+	for (;;) {
+		gib_list *node;
+		char *root;
+
+		pthread_mutex_lock(&scan_mutex);
+		if (scan_canceled || !scan_roots) {
+			scan_done = 1;
+			pthread_mutex_unlock(&scan_mutex);
+			break;
+		}
+
+		node = scan_roots;
+		scan_roots = node->next;
+		if (scan_roots)
+			scan_roots->prev = NULL;
+		else
+			scan_roots_tail = NULL;
+		node->next = NULL;
+		root = node->data;
+
+		pthread_mutex_unlock(&scan_mutex);
+
+		gib_list_free(node);
+		filelist_traverse(root, FILELIST_FIRST, file_sink_scan, NULL, 1);
+		free(root);
+	}
+
+	return NULL;
+}
+
+void feh_scan_set_deferred(int enabled)
+{
+	scan_deferred = enabled;
+	return;
+}
+
+static void feh_scan_queue_root(const char *path)
+{
+	gib_list *l;
+
+	if (!path || !*path)
+		return;
+
+	l = gib_list_new();
+	l->data = estrdup((char *) path);
+
+	pthread_mutex_lock(&scan_mutex);
+	if (!scan_roots) {
+		scan_roots = l;
+		scan_roots_tail = l;
+	} else {
+		scan_roots_tail->next = l;
+		l->prev = scan_roots_tail;
+		scan_roots_tail = l;
+	}
+	pthread_mutex_unlock(&scan_mutex);
+}
+
+int feh_scan_pending(void)
+{
+	int pending;
+
+	pthread_mutex_lock(&scan_mutex);
+	pending = (scan_roots != NULL) || (scan_started && !scan_done);
+	pthread_mutex_unlock(&scan_mutex);
+
+	return pending;
+}
+
+void feh_scan_start(void)
+{
+	pthread_mutex_lock(&scan_mutex);
+	if (scan_started || !scan_roots) {
+		pthread_mutex_unlock(&scan_mutex);
+		return;
+	}
+	scan_started = 1;
+	scan_done = 0;
+	pthread_mutex_unlock(&scan_mutex);
+
+	if (pthread_create(&scan_thread, NULL, scan_thread_main, NULL) != 0) {
+		weprintf("Could not start background scan thread, scanning synchronously");
+		scan_thread_main(NULL);
+		return;
+	}
+
+	pthread_detach(scan_thread);
+	return;
+}
+
+int feh_scan_poll(void)
+{
+	gib_list *l, *next;
+	int added = 0;
+
+	pthread_mutex_lock(&scan_mutex);
+	l = scan_pending;
+	scan_pending = NULL;
+	scan_pending_tail = NULL;
+	pthread_mutex_unlock(&scan_mutex);
+
+	for (; l; l = next) {
+		next = l->next;
+		filelist = gib_list_add_front(filelist, l->data);
+		l->data = NULL;
+		l->next = NULL;
+		l->prev = NULL;
+		gib_list_free(l);
+		added++;
+	}
+
+	if (added)
+		filelist_len += added;
+
+	return added;
+}
+
+int feh_scan_finished(void)
+{
+	int finished;
+
+	pthread_mutex_lock(&scan_mutex);
+	finished = scan_done;
+	pthread_mutex_unlock(&scan_mutex);
+
+	return finished;
+}
+
+feh_file *feh_scan_take_preview(void)
+{
+	gib_list *node;
+	feh_file *ret = NULL;
+
+	pthread_mutex_lock(&scan_mutex);
+	node = scan_preview_q;
+	if (node) {
+		scan_preview_q = node->next;
+		if (scan_preview_q)
+			scan_preview_q->prev = NULL;
+		else
+			scan_preview_tail = NULL;
+		ret = node->data;
+		node->data = NULL;
+		node->next = NULL;
+		node->prev = NULL;
+		gib_list_free(node);
+	}
+	pthread_mutex_unlock(&scan_mutex);
+
+	return ret;
+}
+
+int feh_scan_found_count(void)
+{
+	int ret;
+
+	pthread_mutex_lock(&scan_mutex);
+	ret = scan_found;
+	pthread_mutex_unlock(&scan_mutex);
+
+	return ret;
+}
+
+void feh_scan_get_status(char *buf, size_t len)
+{
+	if (!buf || !len)
+		return;
+
+	pthread_mutex_lock(&scan_mutex);
+	snprintf(buf, len, "%s", scan_status);
+	pthread_mutex_unlock(&scan_mutex);
+}
+
+void feh_scan_discard_previews(void)
+{
+	gib_list *node, *next;
+
+	pthread_mutex_lock(&scan_mutex);
+	for (node = scan_preview_q; node; node = next) {
+		next = node->next;
+		node->data = NULL;
+		node->next = NULL;
+		node->prev = NULL;
+		gib_list_free(node);
+	}
+	scan_preview_q = NULL;
+	scan_preview_tail = NULL;
+	pthread_mutex_unlock(&scan_mutex);
+}
+
+void feh_scan_cancel(void)
+{
+	pthread_mutex_lock(&scan_mutex);
+	scan_canceled = 1;
+	pthread_mutex_unlock(&scan_mutex);
 }
 
 void add_file_to_rm_filelist(char *file)

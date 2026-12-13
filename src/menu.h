@@ -67,6 +67,7 @@ typedef struct _feh_menu_list feh_menu_list;
 #define FEH_MENUITEM_PAD_RIGHT 2
 #define FEH_MENUITEM_PAD_TOP 1
 #define FEH_MENUITEM_PAD_BOTTOM 1
+#define FEH_MENUITEM_KEY_GAP 12
 
 #define FEH_MENU_SEP_MAX_H 5
 
@@ -94,8 +95,9 @@ struct _feh_menu_item {
 	feh_menu_item *next;
 	feh_menu_item *prev;
 	unsigned char is_toggle;
-	int text_x, icon_x, sub_x, toggle_x;
+	int text_x, icon_x, sub_x, toggle_x, key_x;
 	int x, y, w, h;
+	char keyhint[96];
 	menuitem_func_gen func_gen_sub;
 };
 
