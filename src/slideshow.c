@@ -268,11 +268,25 @@ static void cb_scan_poll(void *data)
 	}
 
 	if (!feh_scan_finished()) {
+		int listing = feh_scan_is_listing();
+		int elapsed = listing ? feh_scan_listing_elapsed() : 0;
+		const char *base = NULL;
+
+		feh_scan_get_status(path, sizeof(path));
+		if (path[0]) {
+			base = strrchr(path, '/');
+			base = base ? base + 1 : path;
+		}
+
 		if (!w->im) {
-			feh_scan_get_status(path, sizeof(path));
-			if (path[0]) {
-				const char *base = strrchr(path, '/');
-				base = base ? base + 1 : path;
+			if (listing) {
+				if (base)
+					snprintf(status, sizeof(status),
+							"Listing %s... %ds", base, elapsed);
+				else
+					snprintf(status, sizeof(status),
+							"Listing directory... %ds", elapsed);
+			} else if (base) {
 				snprintf(status, sizeof(status),
 						"Scanning %s (%d files found)", base, found);
 			} else {
@@ -281,16 +295,16 @@ static void cb_scan_poll(void *data)
 			}
 			winwidget_set_status(w, status);
 		} else {
-			if (!scan_title_base) {
-				size_t len;
-
-				scan_title_base = estrdup(w->name ? w->name : PACKAGE);
-				len = strlen(scan_title_base);
-				if (len >= 9 && !strcmp(scan_title_base + len - 9, " [Paused]"))
-					scan_title_base[len - 9] = '\0';
-			}
-			snprintf(title, sizeof(title), "%s (%d files found, scanning...)",
-					scan_title_base, found);
+			if (!scan_title_base)
+				scan_title_base = estrdup(PACKAGE);
+			if (listing)
+				snprintf(title, sizeof(title),
+						"%s (listing directory... %ds)",
+						scan_title_base, elapsed);
+			else
+				snprintf(title, sizeof(title),
+						"%s (%d files found, scanning...)",
+						scan_title_base, found);
 			winwidget_rename(w, title);
 		}
 		feh_add_timer(cb_scan_poll, w, 0.05, "SCAN_POLL");

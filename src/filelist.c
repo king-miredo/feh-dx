@@ -31,6 +31,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "utils.h"
 
 #include <pthread.h>
+#include <time.h>
 
 #ifdef HAVE_LIBCURL
 #include <curl/curl.h>
@@ -53,8 +54,8 @@ static gib_list *rm_filelist = NULL;
  * feh_file objects to the main thread through a mutex-protected queue; the
  * main thread merges them into the global filelist and keeps the UI alive.
  *
- * Only the worker touches scan_roots/scan_pending/scan_status.  The global
- * filelist is only ever modified by the main thread.
+ * Only the worker touches scan_roots/scan_pending/scan_status/scan_listing.
+ * The global filelist is only ever modified by the main thread.
  */
 static pthread_mutex_t scan_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t scan_thread;
@@ -70,6 +71,8 @@ static gib_list *scan_preview_q = NULL;
 static gib_list *scan_preview_tail = NULL;
 static int scan_found = 0;
 static char scan_status[PATH_MAX] = "";
+static int scan_listing = 0;
+static time_t scan_listing_started = 0;
 
 feh_file *feh_file_new(char *filename)
 {
@@ -242,6 +245,20 @@ static void scan_set_status(const char *path)
 	pthread_mutex_unlock(&scan_mutex);
 }
 
+/*
+ * scandir() may block for a long time on remote filesystems before it returns
+ * any entries, so let the UI distinguish "fetching the directory listing" from
+ * "walking the entries we already have".
+ */
+static void scan_set_listing(int listing)
+{
+	pthread_mutex_lock(&scan_mutex);
+	scan_listing = listing;
+	if (listing)
+		scan_listing_started = time(NULL);
+	pthread_mutex_unlock(&scan_mutex);
+}
+
 static void file_sink_scan(const char *path, void *data)
 {
 	feh_file *f;
@@ -346,21 +363,20 @@ static void filelist_traverse(char *origpath, unsigned char level,
 
 	if ((S_ISDIR(st.st_mode)) && (level != FILELIST_LAST)) {
 		struct dirent **de;
-		DIR *dir;
 		int cnt, n;
 
 		D(("It is a directory\n"));
 
-		if (report_progress)
+		if (report_progress) {
 			scan_set_status(path);
-
-		if ((dir = opendir(path)) == NULL) {
-			if (!opt.quiet)
-				weprintf("couldn't open directory %s:", path);
-			free(path);
-			return;
+			scan_set_listing(1);
 		}
+
 		n = scandir(path, &de, file_selector_all, alphasort);
+
+		if (report_progress)
+			scan_set_listing(0);
+
 		if (n < 0) {
 			switch (errno) {
 			case ENOMEM:
@@ -371,20 +387,40 @@ static void filelist_traverse(char *origpath, unsigned char level,
 			}
 		} else {
 			for (cnt = 0; cnt < n; cnt++) {
+				unsigned char type = de[cnt]->d_type;
+
 				if (strcmp(de[cnt]->d_name, ".")
 						&& strcmp(de[cnt]->d_name, "..")) {
 					char *newfile;
 
 					newfile = estrjoin("", path, "/", de[cnt]->d_name, NULL);
 
-					/* This ensures we go down one level even if not fully recursive
-					   - this way "feh some_dir" expands to some_dir's contents */
-					if (opt.recursive)
-						filelist_traverse(newfile, FILELIST_CONTINUE,
-								sink, sink_data, report_progress);
-					else
-						filelist_traverse(newfile, FILELIST_LAST,
-								sink, sink_data, report_progress);
+					/*
+					 * feh-dx: avoid stat(2) for the common case.  On
+					 * remote filesystems a per-entry stat can be very
+					 * expensive, and d_type already tells us whether
+					 * this is a regular file or a directory.  Fall back
+					 * to the full traversal for symlinks, DT_UNKNOWN and
+					 * anything else.
+					 */
+					if (type == DT_REG) {
+						D(("Adding regular file %s to filelist\n", newfile));
+						sink(newfile, sink_data);
+					} else if (type == DT_DIR) {
+						/* This ensures we go down one level even if not
+						   fully recursive - this way "feh some_dir" expands
+						   to some_dir's contents */
+						if (opt.recursive)
+							filelist_traverse(newfile, FILELIST_CONTINUE,
+									sink, sink_data, report_progress);
+					} else {
+						if (opt.recursive)
+							filelist_traverse(newfile, FILELIST_CONTINUE,
+									sink, sink_data, report_progress);
+						else
+							filelist_traverse(newfile, FILELIST_LAST,
+									sink, sink_data, report_progress);
+					}
 
 					free(newfile);
 				}
@@ -392,7 +428,6 @@ static void filelist_traverse(char *origpath, unsigned char level,
 			}
 			free(de);
 		}
-		closedir(dir);
 	} else if (S_ISREG(st.st_mode)) {
 		D(("Adding regular file %s to filelist\n", path));
 		sink(path, sink_data);
@@ -585,6 +620,32 @@ int feh_scan_found_count(void)
 	pthread_mutex_lock(&scan_mutex);
 	ret = scan_found;
 	pthread_mutex_unlock(&scan_mutex);
+
+	return ret;
+}
+
+int feh_scan_is_listing(void)
+{
+	int ret;
+
+	pthread_mutex_lock(&scan_mutex);
+	ret = scan_listing;
+	pthread_mutex_unlock(&scan_mutex);
+
+	return ret;
+}
+
+int feh_scan_listing_elapsed(void)
+{
+	int ret = 0;
+
+	pthread_mutex_lock(&scan_mutex);
+	if (scan_listing && scan_listing_started)
+		ret = (int) (time(NULL) - scan_listing_started);
+	pthread_mutex_unlock(&scan_mutex);
+
+	if (ret < 0)
+		ret = 0;
 
 	return ret;
 }

@@ -96,6 +96,8 @@ int feh_scan_poll(void);
 int feh_scan_finished(void);
 feh_file *feh_scan_take_preview(void);
 int feh_scan_found_count(void);
+int feh_scan_is_listing(void);
+int feh_scan_listing_elapsed(void);
 void feh_scan_get_status(char *buf, size_t len);
 void feh_scan_discard_previews(void);
 void feh_scan_cancel(void);

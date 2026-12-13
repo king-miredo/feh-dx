@@ -127,7 +127,8 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 ## Round 6: deferred directory scanning and menu key hints
 
 - **Background directory scanning / loading feedback.**
-  - Directory enumeration and `stat()` now run in a background worker thread instead of blocking startup.
+  - Directory enumeration (and any required fallback `stat()` calls) now runs in a background worker
+    thread instead of blocking startup.
   - The normal viewer window is created immediately with a checkerboard background and status text
     (e.g. `(... files found, scanning...)`) while the directory is being scanned.
   - The first loadable image found is previewed as soon as possible and kept as the current image
@@ -136,6 +137,13 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
     during scanning.
   - Batch modes (`--list`, `--customlist`, `--index`, thumbnails, montage, background, output,
     actions, etc.) still use synchronous file-list preparation.
+  - Directory walks use `d_type` from `readdir()`/`scandir()` to classify regular files and
+    directories without a per-entry `stat()`.  This removes a slow metadata round-trip per file on
+    remote filesystems; `DT_UNKNOWN`, symlinks and other types still fall back to the full
+    `stat()` path.
+  - While a slow directory listing is in progress (for example on kio-fuse), the status text and
+    title now say `Listing directory...` with elapsed seconds instead of showing an apparently
+    frozen scan counter.
 - **Configured key bindings in menus.**
   - Menu items now show the active binding(s) from the feh-dx key configuration, right-aligned
     (for example `Exit    Esc, q`, `Reload    r`, `Fullscreen    f`).
