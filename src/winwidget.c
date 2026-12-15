@@ -152,9 +152,41 @@ winwidget winwidget_create_loading(void)
 	return(ret);
 }
 
+static void winwidget_status_cache_clear(winwidget winwid)
+{
+	if (winwid && winwid->status_pmap) {
+		XFreePixmap(disp, winwid->status_pmap);
+		winwid->status_pmap = None;
+	}
+}
+
+static void winwidget_status_cache_store(winwidget winwid)
+{
+	GC gc;
+
+	if (winwid->status_pmap)
+		return;
+
+	winwid->status_pmap =
+	    XCreatePixmap(disp, winwid->win, winwid->w, winwid->h, depth);
+	if (!winwid->status_pmap)
+		return;
+
+	gc = XCreateGC(disp, winwid->win, 0, NULL);
+	if (gc != None) {
+		XCopyArea(disp, winwid->bg_pmap, winwid->status_pmap, gc,
+				0, 0, winwid->w, winwid->h, 0, 0);
+		XFreeGC(disp, gc);
+	}
+}
+
 void winwidget_set_status(winwidget winwid, const char *text)
 {
 	if (!winwid)
+		return;
+
+	if ((!text && !winwid->status_text) ||
+			(text && winwid->status_text && !strcmp(text, winwid->status_text)))
 		return;
 
 	if (winwid->status_text)
@@ -162,10 +194,45 @@ void winwidget_set_status(winwidget winwid, const char *text)
 
 	winwid->status_text = text ? estrdup((char *)text) : NULL;
 
-	if (!winwid->im)
+	if (!winwid->im) {
 		winwidget_render_status(winwid);
-	else if (winwid->win)
-		XFlush(disp);
+		return;
+	}
+
+	if (!winwid->win)
+		return;
+
+	if (winwid->status_text) {
+		if (!winwid->status_pmap) {
+			/* Render the current image once, then reuse it for all
+			 * subsequent status updates.  This avoids re-scaling the image
+			 * on every progress tick. */
+			winwidget_render_image(winwid, 0, 0);
+			winwidget_status_cache_store(winwid);
+		} else {
+			GC gc = XCreateGC(disp, winwid->win, 0, NULL);
+			if (gc != None) {
+				XCopyArea(disp, winwid->status_pmap, winwid->bg_pmap, gc,
+						0, 0, winwid->w, winwid->h, 0, 0);
+				XFreeGC(disp, gc);
+			}
+		}
+
+		feh_draw_status(winwid, winwid->status_text);
+		XSetWindowBackgroundPixmap(disp, winwid->win, winwid->bg_pmap);
+		XClearWindow(disp, winwid->win);
+	} else if (winwid->status_pmap) {
+		GC gc = XCreateGC(disp, winwid->win, 0, NULL);
+		if (gc != None) {
+			XCopyArea(disp, winwid->status_pmap, winwid->bg_pmap, gc,
+					0, 0, winwid->w, winwid->h, 0, 0);
+			XFreeGC(disp, gc);
+		}
+		winwidget_status_cache_clear(winwid);
+		XSetWindowBackgroundPixmap(disp, winwid->win, winwid->bg_pmap);
+		XClearWindow(disp, winwid->win);
+	}
+	XFlush(disp);
 }
 
 void winwidget_render_status(winwidget winwid)
@@ -649,6 +716,10 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 	/* winwidget_setup_pixmaps(winwid) resets the winwid->had_resize flag */
 	int had_resize = winwid->had_resize || resize;
 
+	/* A cached status overlay is only valid for the current size. */
+	if (had_resize)
+		winwidget_status_cache_clear(winwid);
+
 	winwidget_setup_pixmaps(winwid);
 
 	if (had_resize && !opt.keep_zoom_vp && (winwid->type != WIN_TYPE_THUMBNAIL)) {
@@ -917,10 +988,13 @@ void winwidget_destroy(winwidget winwid)
 #ifdef HAVE_INOTIFY
     winwidget_inotify_remove(winwid);
 #endif
+	/* feh-dx: stop an asynchronous load belonging to this window. */
+	slideshow_window_closing(winwid);
 	if (opt.reload > 0 && opt.multiwindow) {
 		feh_remove_timer_by_data(winwid);
 	}
 	winwidget_destroy_xwin(winwid);
+	winwidget_status_cache_clear(winwid);
 	if (winwid->name)
 		free(winwid->name);
 	if (winwid->status_text)
@@ -996,7 +1070,7 @@ void feh_event_handle_inotify(void)
                 } else if (event->mask & (IN_CLOSE_WRITE | IN_MOVED_TO)) {
                     if (strcmp(event->name, FEH_FILE(windows[j]->file->data)->name) == 0) {
                         D(("inotify says file changed\n"));
-                        feh_reload_image(windows[j], 0, 0);
+                        slideshow_reload_image(windows[j], 0, 0);
                     }
                 }
                 break;
@@ -1060,7 +1134,7 @@ double winwidget_anim_update(void)
 		winwidget w = windows[i];
 		double wait;
 
-		if (!w->anim || !w->visible || w->caption_entry)
+		if (!w->anim || !w->visible || w->caption_entry || w->load_job)
 			continue;
 		if (now == 0.0)
 			now = feh_get_time();
@@ -1401,6 +1475,7 @@ void winwidget_free_image(winwidget w)
 	winwidget_anim_free(w);
 #endif
 	winwidget_clear_view_cache(w);
+	winwidget_status_cache_clear(w);
 	if (w->im) {
 		gib_imlib_free_image(w->im);
 	}

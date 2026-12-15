@@ -154,7 +154,8 @@ void init_keyevents(void) {
 	feh_set_kb("scroll_down_page" , 8, XK_Down , 0, 0          , 0, 0);
 	feh_set_kb("scroll_up_page" , 8, XK_Up   , 0, 0          , 0, 0);
 	feh_set_kb("prev_img"  , 0, XK_Left      , 0, XK_p         , 0, XK_BackSpace);
-	feh_set_kb("next_img"  , 0, XK_Right     , 0, XK_n         , 0, 0);
+	/* feh-dx: Enter advances to the next picture; action_0 stays on 0/KP 0. */
+	feh_set_kb("next_img"  , 0, XK_Right     , 0, XK_n         , 0, XK_Return);
 	feh_set_kb("jump_back" , 0, XK_Page_Up   , 0, XK_KP_Page_Up, 0, 0);
 	feh_set_kb("jump_fwd"  , 0, XK_Page_Down , 0, XK_KP_Page_Down,0,0);
 	feh_set_kb("prev_dir"  , 0, XK_bracketleft, 0, 0           , 0, 0);
@@ -166,7 +167,7 @@ void init_keyevents(void) {
 	feh_set_kb("delete"    , 4, XK_Delete    , 0, 0            , 0, 0);
 	feh_set_kb("jump_first" , 0, XK_Home      , 0, XK_KP_Home   , 0, 0);
 	feh_set_kb("jump_last" , 0, XK_End       , 0, XK_KP_End    , 0, 0);
-	feh_set_kb("action_0"  , 0, XK_Return    , 0, XK_0         , 0, XK_KP_0);
+	feh_set_kb("action_0"  , 0, XK_0         , 0, XK_KP_0      , 0, 0);
 	feh_set_kb("action_1"  , 0, XK_1         , 0, XK_KP_1      , 0, 0);
 	feh_set_kb("action_2"  , 0, XK_2         , 0, XK_KP_2      , 0, 0);
 	feh_set_kb("action_3"  , 0, XK_3         , 0, XK_KP_3      , 0, 0);
@@ -422,7 +423,7 @@ void feh_event_invoke_action(winwidget winwid, unsigned char action)
 			feh_action_run(FEH_FILE(winwid->file->data), opt.actions[action], winwid);
 
 			if (opt.hold_actions[action])
-				feh_reload_image(winwid, 1, 1);
+				slideshow_reload_image(winwid, 1, 1);
 			else if (stat(FEH_FILE(winwid->file->data)->filename, &st) == -1)
 				feh_filelist_image_remove(winwid, 0);
 			else
@@ -433,7 +434,7 @@ void feh_event_invoke_action(winwidget winwid, unsigned char action)
 			feh_action_run(FEH_FILE(winwid->file->data), opt.actions[action], winwid);
 
 			if (opt.hold_actions[action])
-				feh_reload_image(winwid, 1, 1);
+				slideshow_reload_image(winwid, 1, 1);
 			else
 				winwidget_destroy(winwid);
 		} else if (winwid->type == WIN_TYPE_THUMBNAIL) {
@@ -881,7 +882,7 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		winwidget_render_image(winwid, 0, 0);
 	}
 	else if (feh_is_kp(EVENT_reload_image, state, keysym, button)) {
-		feh_reload_image(winwid, 0, 0);
+		slideshow_reload_image(winwid, 0, 0);
 	}
 	else if (feh_is_kp(EVENT_toggle_pause, state, keysym, button)) {
 		slideshow_pause_toggle(winwid);

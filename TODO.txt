@@ -1,0 +1,3 @@
+TODO list:
+
+* possible Wayland or SDL backend (not a priority right now)

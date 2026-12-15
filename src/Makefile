@@ -12,6 +12,7 @@ TARGETS = \
 	index.c \
 	keyevents.c \
 	list.c \
+	load_job.c \
 	main.c \
 	md5.c \
 	menu.c \

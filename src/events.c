@@ -313,7 +313,7 @@ static void feh_event_handle_ButtonPress(XEvent * ev)
 
 	} else if (feh_is_bb(EVENT_reload_image, button, state)) {
 		D(("Reload Button Press event\n"));
-			feh_reload_image(winwid, 0, 1);
+			slideshow_reload_image(winwid, 0, 1);
 
 	} else if (feh_is_bb(EVENT_prev_img, button, state)) {
 		D(("Prev Button Press event\n"));

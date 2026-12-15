@@ -80,6 +80,7 @@ struct __feh_anim {
 	unsigned char rendering;
 	int frame;
 	int frame_count;
+	int frame_delay;
 	double next_time;
 	int prev_flags;
 	int prev_x;
@@ -120,6 +121,8 @@ struct __winwidget {
 	GC gc;
 	Pixmap bg_pmap;
 	Pixmap bg_pmap_cache;
+	Pixmap status_pmap;	/* feh-dx: cached image for status overlays */
+	load_job *load_job;	/* feh-dx: asynchronous image load in progress */
 	char *name;
 	gib_list *file;
 	unsigned char visible;

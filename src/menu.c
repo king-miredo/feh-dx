@@ -30,6 +30,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "winwidget.h"
 #include "filelist.h"
 #include "options.h"
+#include "timers.h"
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -48,6 +49,8 @@ static feh_menu *feh_menu_func_gen_info(feh_menu * m);
 static void feh_menu_func_free_info(feh_menu * m);
 static void feh_menu_func_free_options(feh_menu * m);
 static feh_menu *feh_menu_func_gen_options(feh_menu * m);
+static void feh_menu_func_free_slideshow(feh_menu * m);
+static feh_menu *feh_menu_func_gen_slideshow(feh_menu * m);
 void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short data);
 void feh_menu_cb_opt_fullscreen(feh_menu * m, feh_menu_item * i);
 
@@ -90,7 +93,12 @@ enum {
 	CB_OPT_ALIASING,
 	CB_OPT_MENU_KEYS,
 	CB_COPY_IMAGE,
-	CB_COPY_PATH
+	CB_COPY_PATH,
+	CB_OPT_PAUSE,
+	CB_OPT_SLIDE_DELAY,
+	CB_OPT_LAST_SLIDE,
+	CB_SLIDE_NEXT,
+	CB_SLIDE_PREV
 };
 
 feh_menu *feh_menu_new(void)
@@ -646,6 +654,12 @@ static int feh_menu_item_key_event(feh_menu_item *i)
 			return EVENT_toggle_keep_vp;
 		case CB_OPT_ALIASING:
 			return EVENT_toggle_aliasing;
+		case CB_OPT_PAUSE:
+			return EVENT_toggle_pause;
+		case CB_SLIDE_NEXT:
+			return EVENT_next_img;
+		case CB_SLIDE_PREV:
+			return EVENT_prev_img;
 		default:
 			return -1;
 	}
@@ -1012,6 +1026,11 @@ void feh_menu_init_main(void)
 		feh_menu_add_entry(menu_main, "Sort List", "SORT", 0, 0, NULL);
 		mi = feh_menu_add_entry(menu_main, "Image Info", "INFO", 0, 0, NULL);
 		mi->func_gen_sub = feh_menu_func_gen_info;
+		if (opt.slideshow) {
+			mi = feh_menu_add_entry(menu_main, "Slideshow",
+					"SLIDESHOW", 0, 0, NULL);
+			mi->func_gen_sub = feh_menu_func_gen_slideshow;
+		}
 		feh_menu_add_entry(menu_main, NULL, NULL, 0, 0, NULL);
 	}
 	mi = feh_menu_add_entry(menu_main, "Options", "OPTIONS", 0, 0, NULL);
@@ -1068,6 +1087,45 @@ void feh_menu_init_common(void)
 	if (opt.preload || (opt.sort > SORT_MTIME))
 		feh_menu_add_entry(m, "By File Size", NULL, CB_SORT_FILESIZE, 0, NULL);
 	feh_menu_add_entry(m, "Randomize", NULL, CB_SORT_RANDOMIZE, 0, NULL);
+
+	/* feh-dx: slideshow delay presets (data = tenths of a second). */
+	m = feh_menu_new();
+	m->name = estrdup("SLIDE_DELAY");
+	{
+		static const struct {
+			const char *text;
+			unsigned short tenths;
+		} delays[] = {
+			{ "Off", 0 },
+			{ "0.5 s", 5 },
+			{ "1 s", 10 },
+			{ "2 s", 20 },
+			{ "3 s", 30 },
+			{ "5 s", 50 },
+			{ "10 s", 100 },
+			{ "30 s", 300 },
+			{ "60 s", 600 }
+		};
+		int current = (int) (opt.slideshow_delay * 10.0 + 0.5);
+		unsigned int k;
+
+		for (k = 0; k < sizeof(delays) / sizeof(delays[0]); k++)
+			feh_menu_add_toggle_entry(m, (char *) delays[k].text, NULL,
+					CB_OPT_SLIDE_DELAY, delays[k].tenths, NULL,
+					current == (int) delays[k].tenths);
+	}
+
+	m = feh_menu_new();
+	m->name = estrdup("LAST_SLIDE");
+	feh_menu_add_toggle_entry(m, "Loop", NULL, CB_OPT_LAST_SLIDE,
+			ON_LAST_SLIDE_RESUME, NULL,
+			opt.on_last_slide == ON_LAST_SLIDE_RESUME);
+	feh_menu_add_toggle_entry(m, "Hold", NULL, CB_OPT_LAST_SLIDE,
+			ON_LAST_SLIDE_HOLD, NULL,
+			opt.on_last_slide == ON_LAST_SLIDE_HOLD);
+	feh_menu_add_toggle_entry(m, "Quit", NULL, CB_OPT_LAST_SLIDE,
+			ON_LAST_SLIDE_QUIT, NULL,
+			opt.on_last_slide == ON_LAST_SLIDE_QUIT);
 
 	m = feh_menu_new();
 	m->name = estrdup("CONFIRM");
@@ -1357,6 +1415,16 @@ void feh_menu_cb_opt_fullscreen(feh_menu * m, feh_menu_item * i)
 #endif				/* HAVE_LIBXINERAMA */
 }
 
+static void feh_menu_radio_set(feh_menu * m, feh_menu_item * selected, int action)
+{
+	feh_menu_item *i;
+
+	for (i = m->items; i; i = i->next) {
+		if (i->action == action)
+			MENU_ITEM_TOGGLE_SET(i, i == selected);
+	}
+}
+
 void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short data)
 {
 	char *path;
@@ -1416,7 +1484,7 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 			break;
 		}
 		case CB_RELOAD:
-			feh_reload_image(m->fehwin, 0, 1);
+			slideshow_reload_image(m->fehwin, 0, 1);
 			break;
 		case CB_REMOVE:
 			feh_filelist_image_remove(m->fehwin, 0);
@@ -1561,6 +1629,29 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 			opt.menu_keys = MENU_ITEM_IS_ON(i) ? 1 : 0;
 			feh_menu_refresh_keyhints();
 			break;
+		case CB_OPT_PAUSE:
+			slideshow_pause_toggle(m->fehwin);
+			MENU_ITEM_TOGGLE_SET(i, opt.paused);
+			break;
+		case CB_OPT_SLIDE_DELAY:
+			feh_menu_radio_set(m, i, CB_OPT_SLIDE_DELAY);
+			opt.slideshow_delay = (double) data / 10.0;
+			feh_remove_timer_by_name("SLIDE_CHANGE");
+			if (opt.slideshow_delay > 0.0 && m->fehwin
+					&& m->fehwin->visible)
+				feh_add_timer(cb_slide_timer, m->fehwin,
+						opt.slideshow_delay, "SLIDE_CHANGE");
+			break;
+		case CB_OPT_LAST_SLIDE:
+			feh_menu_radio_set(m, i, CB_OPT_LAST_SLIDE);
+			opt.on_last_slide = data;
+			break;
+		case CB_SLIDE_NEXT:
+			slideshow_change_image(m->fehwin, SLIDE_NEXT, 1);
+			break;
+		case CB_SLIDE_PREV:
+			slideshow_change_image(m->fehwin, SLIDE_PREV, 1);
+			break;
 	}
 	return;
 }
@@ -1639,4 +1730,29 @@ static void feh_menu_func_free_options(feh_menu * m)
 {
 	feh_menu_free(m);
 	return;
+}
+
+static void feh_menu_func_free_slideshow(feh_menu * m)
+{
+	feh_menu_free(m);
+	return;
+}
+
+static feh_menu *feh_menu_func_gen_slideshow(feh_menu * m)
+{
+	feh_menu *mm;
+
+	mm = feh_menu_new();
+	mm->name = estrdup("SLIDESHOW");
+	mm->fehwin = m->fehwin;
+	feh_menu_add_toggle_entry(mm, "Pause", NULL, CB_OPT_PAUSE,
+				0, NULL, opt.paused);
+	feh_menu_add_entry(mm, NULL, NULL, 0, 0, NULL);
+	feh_menu_add_entry(mm, "Delay", "SLIDE_DELAY", 0, 0, NULL);
+	feh_menu_add_entry(mm, "On Last Slide", "LAST_SLIDE", 0, 0, NULL);
+	feh_menu_add_entry(mm, NULL, NULL, 0, 0, NULL);
+	feh_menu_add_entry(mm, "Next Image", NULL, CB_SLIDE_NEXT, 0, NULL);
+	feh_menu_add_entry(mm, "Previous Image", NULL, CB_SLIDE_PREV, 0, NULL);
+	mm->func_free = feh_menu_func_free_slideshow;
+	return(mm);
 }

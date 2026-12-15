@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "feh.h"
 #include "filelist.h"
+#include "load_job.h"
 #include "timers.h"
 #include "winwidget.h"
 #include "options.h"
@@ -103,6 +104,58 @@ static gib_list *slideshow_resolve_start_at(gib_list * list)
 	return NULL;
 }
 
+enum slideshow_load_reason {
+	LOAD_REASON_INITIAL,
+	LOAD_REASON_NAV,
+	LOAD_REASON_PREVIEW,
+	LOAD_REASON_START_AT_PREVIEW,
+	LOAD_REASON_RELOAD
+};
+
+static winwidget load_window = NULL;
+static gib_list *load_target = NULL;
+static int load_reason = LOAD_REASON_NAV;
+static int load_step = FORWARD;
+static int load_render = 1;
+static int load_scan_complete_pending = 0;
+static gib_list *load_standin = NULL;
+static char *load_last_status = NULL;
+static char *load_last_title = NULL;
+
+static void cb_scan_complete(winwidget w);
+static void cb_load_poll(void *data);
+static void slideshow_handle_failure(winwidget w, gib_list * node, int reason,
+		int render, int step);
+
+static void slideshow_free_preview_temp(void)
+{
+	if (!preview_temp_node)
+		return;
+	if (preview_temp_node->data)
+		feh_file_free(FEH_FILE(preview_temp_node->data));
+	preview_temp_node->data = NULL;
+	gib_list_free(preview_temp_node);
+	preview_temp_node = NULL;
+}
+
+static void slideshow_free_standin(gib_list * node)
+{
+	if (!node)
+		return;
+	if (node->data)
+		feh_file_free(FEH_FILE(node->data));
+	node->data = NULL;
+	gib_list_free(node);
+}
+
+static void slideshow_reset_load_status(void)
+{
+	free(load_last_status);
+	free(load_last_title);
+	load_last_status = NULL;
+	load_last_title = NULL;
+}
+
 static void slideshow_add_timers(winwidget w)
 {
 	if (opt.slideshow_delay > 0.0)
@@ -112,87 +165,413 @@ static void slideshow_add_timers(winwidget w)
 	return;
 }
 
-/*
- * Load node into w and make it the current file.  If w already shows a
- * different image, it is discarded first.
- */
-static int slideshow_load_node(winwidget w, gib_list * node)
+static void slideshow_update_load_status(winwidget w)
 {
-	feh_file *file;
-	char status[PATH_MAX + 32];
+	load_job *job;
+	char detail[PATH_MAX + 96];
+	char title[PATH_MAX + 128];
+	const char *name;
+	double elapsed;
+	int phase, percent;
+	long long done, total;
 
-	if (!node || !node->data)
-		return 0;
+	if (!w || !(job = w->load_job))
+		return;
 
-	file = FEH_FILE(node->data);
+	elapsed = load_job_elapsed(job);
+	name = load_job_name(job);
+	phase = load_job_phase(job);
+	percent = load_job_percent(job);
+	done = load_job_done(job);
+	total = load_job_total(job);
 
-	if (w->im && (!w->file || strcmp(FEH_FILE(w->file->data)->filename,
-					file->filename)))
-		winwidget_free_image(w);
+	/* Keep fast local loads quiet and flicker-free. */
+	if (w->im && elapsed < 0.2)
+		return;
+
+	if (phase == FEH_LOAD_PHASE_READ && total > 0) {
+		if (total >= 1024 * 1024)
+			snprintf(detail, sizeof(detail),
+					"Loading %s... %.1f / %.1f MB (%d%%)",
+					name, (double) done / (1024.0 * 1024.0),
+					(double) total / (1024.0 * 1024.0), percent);
+		else
+			snprintf(detail, sizeof(detail),
+					"Loading %s... %lld / %lld KB (%d%%)",
+					name, done / 1024, total / 1024, percent);
+	} else if (phase == FEH_LOAD_PHASE_DECODE) {
+		if (percent >= 0)
+			snprintf(detail, sizeof(detail), "Decoding %s... %d%%",
+					name, percent);
+		else
+			snprintf(detail, sizeof(detail), "Decoding %s... %.1fs",
+					name, elapsed);
+	} else if (done > 0) {
+		snprintf(detail, sizeof(detail), "Loading %s... %.1f MB, %.1fs",
+				name, (double) done / (1024.0 * 1024.0), elapsed);
+	} else {
+		snprintf(detail, sizeof(detail), "Loading %s... %.1fs",
+				name, elapsed);
+	}
+
+	if (!load_last_status || strcmp(load_last_status, detail)) {
+		free(load_last_status);
+		load_last_status = estrdup(detail);
+		winwidget_set_status(w, detail);
+	}
+
+	snprintf(title, sizeof(title), "%s (%s)", PACKAGE, detail);
+	if (!load_last_title || strcmp(load_last_title, title)) {
+		free(load_last_title);
+		load_last_title = estrdup(title);
+		winwidget_rename(w, title);
+	}
+}
+
+static void slideshow_cancel_load(void)
+{
+	winwidget w = load_window;
+
+	if (w) {
+		if (w->load_job) {
+			load_job_cancel(w->load_job);
+			load_job_free(w->load_job);
+			w->load_job = NULL;
+		}
+		feh_remove_timer_by_name("LOAD_POLL");
+	}
+
+	load_window = NULL;
+	load_target = NULL;
+	slideshow_reset_load_status();
+}
+
+static void slideshow_start_load(winwidget w, gib_list * node, int reason,
+		int render, int step)
+{
+	load_job *job;
+
+	if (!w || !node || !node->data)
+		return;
+
+	slideshow_cancel_load();
+
+	job = load_job_start(FEH_FILE(node->data), 1);
+	if (!job) {
+		slideshow_handle_failure(w, node, reason, render, step);
+		return;
+	}
+
+	w->load_job = job;
+	load_window = w;
+	load_target = node;
+	load_reason = reason;
+	load_render = render;
+	load_step = step;
+
+	winwidget_set_busy(w, 1);
 
 	if (!w->im) {
-		snprintf(status, sizeof(status), "Loading %s...", file->name);
+		char status[PATH_MAX + 32];
+
+		snprintf(status, sizeof(status), "Loading %s...",
+				FEH_FILE(node->data)->name);
 		winwidget_set_status(w, status);
 	} else {
-		winwidget_set_busy(w, 1);
+		/* Drop a stale progress overlay from a previous load. */
+		winwidget_set_status(w, NULL);
 	}
 
-	if (!winwidget_loadimage(w, file) || !w->im)
-		return 0;
+	feh_add_timer(cb_load_poll, w, 0.05, "LOAD_POLL");
+}
 
-	if (feh_should_ignore_image(w->im)) {
-		winwidget_free_image(w);
-		return 0;
-	}
+static void slideshow_set_file_info(feh_file * file, Imlib_Image im)
+{
+	const char *format;
 
+	if (!file->info)
+		file->info = feh_file_info_new();
+
+	file->info->width = gib_imlib_image_get_width(im);
+	file->info->height = gib_imlib_image_get_height(im);
+	file->info->has_alpha = gib_imlib_image_has_alpha(im);
+	file->info->pixels = file->info->width * file->info->height;
+
+	format = gib_imlib_image_format(im);
+	free(file->info->format);
+	file->info->format = estrdup(format ? (char *)format : "");
+}
+
+static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
+		feh_anim * anim)
+{
+	feh_file *file = FEH_FILE(node->data);
+	gib_list *old_node = w->file;
+
+	winwidget_free_image(w);
+
+	w->im = im;
+#ifdef IMLIB_IMAGE_ANIMATED
+	w->anim = anim;
+#else
+	(void) anim;
+#endif
 	w->mode = MODE_NORMAL;
 	w->file = node;
 	current_file = node;
 	w->im_w = gib_imlib_image_get_width(w->im);
 	w->im_h = gib_imlib_image_get_height(w->im);
+
+	slideshow_set_file_info(file, w->im);
+
+#ifdef HAVE_LIBEXIF
+	if (file->ed)
+		exif_data_unref(file->ed);
+	file->ed = path_is_url(file->filename)
+	    ? NULL : exif_data_new_from_file(file->filename);
+#endif
+
 	winwidget_reset_image(w);
 	winwidget_render_image(w, 1, 0);
 	winwidget_set_busy(w, 0);
 	winwidget_set_status(w, NULL);
 
-	return 1;
+	if (old_node == preview_temp_node && node != preview_temp_node)
+		slideshow_free_preview_temp();
+
+	if (load_standin && load_standin != node) {
+		slideshow_free_standin(load_standin);
+		load_standin = NULL;
+	}
 }
 
-static gib_list *slideshow_load_first_valid(winwidget w, gib_list * start)
+static void slideshow_handle_failure(winwidget w, gib_list * node, int reason,
+		int render, int step)
 {
-	gib_list *l;
+	gib_list *next;
+	gib_list *prev;
+	gib_list *target;
 
-	for (l = start; l; l = l->next) {
-		if (slideshow_load_node(w, l))
-			return l;
+	if (!w || !node)
+		return;
+
+	if (reason == LOAD_REASON_START_AT_PREVIEW) {
+		if (w->file == node)
+			w->file = NULL;
+		if (current_file == node)
+			current_file = NULL;
+		slideshow_free_preview_temp();
+		winwidget_set_busy(w, 0);
+		if (!w->im)
+			winwidget_set_status(w, "Scanning...");
+		if (feh_scan_finished())
+			cb_scan_complete(w);
+		return;
 	}
-	return NULL;
+
+	if (reason == LOAD_REASON_PREVIEW) {
+		if (current_file == node)
+			current_file = NULL;
+		if (w->file == node)
+			w->file = NULL;
+		if (gib_list_find_by_data(filelist, node->data) == node)
+			filelist = feh_file_remove_from_list(filelist, node);
+
+		winwidget_set_busy(w, 0);
+		if (feh_scan_finished()) {
+			cb_scan_complete(w);
+		} else {
+			int tries = 0;
+			feh_file *first;
+
+			while (!w->load_job && tries++ < 32
+					&& (first = feh_scan_take_preview()) != NULL) {
+				gib_list *candidate =
+				    gib_list_find_by_data(filelist, first);
+
+				if (candidate)
+					slideshow_start_load(w, candidate,
+							LOAD_REASON_PREVIEW, 1, FORWARD);
+			}
+			if (!w->load_job && !w->im)
+				winwidget_set_status(w, "Scanning...");
+		}
+		return;
+	}
+
+	/* INITIAL / NAV: the target could not be decoded.  Drop it and keep
+	 * looking in the same direction. */
+	if (node == w->file) {
+		/* We were asked to reload the image which is currently displayed.
+		 * Keep showing it rather than discarding its file entry. */
+		if (reason == LOAD_REASON_RELOAD)
+			weprintf("Couldn't reload image. Is it still there?");
+		winwidget_set_busy(w, 0);
+		winwidget_set_status(w, NULL);
+		return;
+	}
+
+	next = node->next;
+	prev = node->prev;
+
+	if (current_file == node)
+		current_file = (step == FORWARD) ? next : prev;
+
+	if (gib_list_find_by_data(filelist, node->data) == node)
+		filelist = feh_file_remove_from_list(filelist, node);
+
+	winwidget_set_busy(w, 0);
+
+	if (!filelist_len) {
+		if (reason == LOAD_REASON_INITIAL)
+			show_mini_usage();
+		eprintf("No more slides in show");
+	}
+
+	if (step == FORWARD)
+		target = next ? next : filelist;
+	else
+		target = prev ? prev : gib_list_last(filelist);
+
+	if (!target) {
+		winwidget_set_status(w, NULL);
+		if (load_scan_complete_pending) {
+			load_scan_complete_pending = 0;
+			cb_scan_complete(w);
+		}
+		return;
+	}
+
+	slideshow_start_load(w, target, reason, render, step);
+}
+
+static void slideshow_complete_load(winwidget w, int ok)
+{
+	load_job *job = w->load_job;
+	gib_list *node = load_target;
+	int reason = load_reason;
+	int render = load_render;
+	int step = load_step;
+	Imlib_Image im = NULL;
+	feh_anim *anim = NULL;
+
+	w->load_job = NULL;
+	load_window = NULL;
+	load_target = NULL;
+	slideshow_reset_load_status();
+
+	if (ok && job) {
+		im = load_job_take_image(job);
+#ifdef IMLIB_IMAGE_ANIMATED
+		anim = load_job_take_anim(job);
+#endif
+		if (!im) {
+			ok = 0;
+		} else if (feh_should_ignore_image(im)) {
+#ifdef IMLIB_IMAGE_ANIMATED
+			if (anim) {
+				feh_anim_free(anim);
+				anim = NULL;
+			}
+#endif
+			gib_imlib_free_image_and_decache(im);
+			im = NULL;
+			ok = 0;
+		}
+	}
+
+	load_job_free(job);
+
+	if (ok && im) {
+		slideshow_install(w, node, im, anim);
+
+		if (reason == LOAD_REASON_INITIAL)
+			slideshow_add_timers(w);
+		else if (reason == LOAD_REASON_NAV && opt.slideshow_delay > 0.0)
+			feh_add_timer(cb_slide_timer, w, opt.slideshow_delay,
+					"SLIDE_CHANGE");
+
+		if (load_scan_complete_pending) {
+			load_scan_complete_pending = 0;
+			cb_scan_complete(w);
+		}
+		return;
+	}
+
+	winwidget_set_busy(w, 0);
+	slideshow_handle_failure(w, node, reason, render, step);
+}
+
+static void cb_load_poll(void *data)
+{
+	winwidget w = (winwidget) data;
+	load_job_state state;
+
+	if (!w || w != load_window || !w->load_job)
+		return;
+
+	state = load_job_poll(w->load_job);
+
+	if (state == LOAD_JOB_RUNNING) {
+		slideshow_update_load_status(w);
+		feh_add_timer(cb_load_poll, w, 0.05, "LOAD_POLL");
+		return;
+	}
+
+	slideshow_complete_load(w, state == LOAD_JOB_OK);
+}
+
+static void slideshow_try_preview(winwidget w)
+{
+	feh_file *first;
+	int tries = 0;
+
+	while (!w->load_job && tries++ < 32
+			&& (first = feh_scan_take_preview()) != NULL) {
+		gib_list *candidate = gib_list_find_by_data(filelist, first);
+
+		if (candidate)
+			slideshow_start_load(w, candidate, LOAD_REASON_PREVIEW, 1,
+					FORWARD);
+	}
 }
 
 static void cb_scan_complete(winwidget w)
 {
 	gib_list *target = NULL;
-	gib_list *old_file = w->file;
+	gib_list *standin = NULL;
 	char *displayed = NULL;
 	int need_load;
+	int had_image = (w->im != NULL);
 
 	feh_scan_discard_previews();
+	load_scan_complete_pending = 0;
 
 	if (scan_title_base) {
 		free(scan_title_base);
 		scan_title_base = NULL;
 	}
 
-	if (old_file && old_file->data)
-		displayed = estrdup(FEH_FILE(old_file->data)->filename);
+	if (w->file && w->file->data)
+		displayed = estrdup(FEH_FILE(w->file->data)->filename);
 
 	if (!w->im)
 		winwidget_set_status(w, "Preparing file list...");
 	else
 		winwidget_set_busy(w, 1);
 
-	if (opt.start_list_at)
-		target = slideshow_resolve_start_at(filelist);
+	/*
+	 * feh_prepare_filelist() may remove (and free) list entries, including
+	 * the image which is currently displayed.  Point w->file at a private
+	 * copy while it runs so event handlers never see a dangling pointer.
+	 */
+	if (w->im && w->file && w->file != preview_temp_node && w->file->data) {
+		standin = gib_list_new();
+		standin->data = feh_file_new(FEH_FILE(w->file->data)->filename);
+		w->file = standin;
+	}
+
+	current_file = NULL;
 
 	filelist_len = gib_list_length(filelist);
 	feh_prepare_filelist();
@@ -201,8 +580,12 @@ static void cb_scan_complete(winwidget w)
 	if (!filelist_len)
 		show_mini_usage();
 
+	if (opt.start_list_at)
+		target = slideshow_resolve_start_at(filelist);
+
 	if (!target && displayed) {
 		gib_list *l;
+
 		for (l = filelist; l; l = l->next) {
 			if (!strcmp(FEH_FILE(l->data)->filename, displayed))
 				break;
@@ -212,40 +595,48 @@ static void cb_scan_complete(winwidget w)
 	if (!target)
 		target = filelist;
 
-	/* The --start-at preview is not part of the scanned filelist. */
-	if (preview_temp_node) {
-		feh_file_free(FEH_FILE(preview_temp_node->data));
-		preview_temp_node->data = NULL;
-		gib_list_free(preview_temp_node);
-		preview_temp_node = NULL;
-	}
-
-	need_load = (!w->im || !displayed
+	need_load = (!had_image || !displayed
 			|| strcmp(displayed, FEH_FILE(target->data)->filename) != 0);
 
 	free(displayed);
 
-	if (need_load) {
-		winwidget_free_image(w);
-		target = slideshow_load_first_valid(w, target);
-		if (!target)
-			show_mini_usage();
-	} else {
+	if (!need_load) {
 		w->file = target;
 		current_file = target;
+
+		if (standin) {
+			slideshow_free_standin(standin);
+			standin = NULL;
+		}
+		if (preview_temp_node && preview_temp_node != target)
+			slideshow_free_preview_temp();
+
 		winwidget_render_image(w, 1, 0);
 		winwidget_set_busy(w, 0);
 		winwidget_set_status(w, NULL);
+		slideshow_add_timers(w);
+		return;
 	}
 
-	slideshow_add_timers(w);
-	return;
+	if (load_standin && load_standin != w->file) {
+		slideshow_free_standin(load_standin);
+		load_standin = NULL;
+	}
+	load_standin = standin;
+	standin = NULL;
+
+	if (!w->im) {
+		if (preview_temp_node)
+			slideshow_free_preview_temp();
+		w->file = NULL;
+	}
+
+	slideshow_start_load(w, target, LOAD_REASON_INITIAL, 1, FORWARD);
 }
 
 static void cb_scan_poll(void *data)
 {
 	winwidget w = (winwidget) data;
-	feh_file *first;
 	int found;
 	char path[PATH_MAX];
 	char status[PATH_MAX + 64];
@@ -256,16 +647,8 @@ static void cb_scan_poll(void *data)
 
 	/* Try a bounded number of preview candidates; most are valid images, but
 	 * do not block the UI for long if a directory contains many non-images. */
-	if (!w->im) {
-		int tries = 0;
-
-		while (tries++ < 32 && (first = feh_scan_take_preview()) != NULL) {
-			gib_list *node = gib_list_find_by_data(filelist, first);
-
-			if (node && slideshow_load_node(w, node))
-				break;
-		}
-	}
+	if (!w->im && !w->load_job)
+		slideshow_try_preview(w);
 
 	if (!feh_scan_finished()) {
 		int listing = feh_scan_is_listing();
@@ -278,36 +661,44 @@ static void cb_scan_poll(void *data)
 			base = base ? base + 1 : path;
 		}
 
-		if (!w->im) {
-			if (listing) {
-				if (base)
+		if (!w->load_job) {
+			if (!w->im) {
+				if (listing) {
+					if (base)
+						snprintf(status, sizeof(status),
+								"Listing %s... %ds", base, elapsed);
+					else
+						snprintf(status, sizeof(status),
+								"Listing directory... %ds", elapsed);
+				} else if (base) {
 					snprintf(status, sizeof(status),
-							"Listing %s... %ds", base, elapsed);
-				else
+							"Scanning %s (%d files found)", base, found);
+				} else {
 					snprintf(status, sizeof(status),
-							"Listing directory... %ds", elapsed);
-			} else if (base) {
-				snprintf(status, sizeof(status),
-						"Scanning %s (%d files found)", base, found);
+							"Scanning... (%d files found)", found);
+				}
+				winwidget_set_status(w, status);
 			} else {
-				snprintf(status, sizeof(status),
-						"Scanning... (%d files found)", found);
+				if (!scan_title_base)
+					scan_title_base = estrdup(PACKAGE);
+				if (listing)
+					snprintf(title, sizeof(title),
+							"%s (listing directory... %ds)",
+							scan_title_base, elapsed);
+				else
+					snprintf(title, sizeof(title),
+							"%s (%d files found, scanning...)",
+							scan_title_base, found);
+				winwidget_rename(w, title);
 			}
-			winwidget_set_status(w, status);
-		} else {
-			if (!scan_title_base)
-				scan_title_base = estrdup(PACKAGE);
-			if (listing)
-				snprintf(title, sizeof(title),
-						"%s (listing directory... %ds)",
-						scan_title_base, elapsed);
-			else
-				snprintf(title, sizeof(title),
-						"%s (%d files found, scanning...)",
-						scan_title_base, found);
-			winwidget_rename(w, title);
 		}
 		feh_add_timer(cb_scan_poll, w, 0.05, "SCAN_POLL");
+		return;
+	}
+
+	if (w->load_job) {
+		/* Finalize once the current image has finished loading. */
+		load_scan_complete_pending = 1;
 		return;
 	}
 
@@ -326,7 +717,8 @@ void init_slideshow_mode(void)
 	mode = "slideshow";
 
 	if (!feh_scan_pending()) {
-		/* No deferred scan: build a loading surface and decode immediately. */
+		/* No deferred scan: build a loading surface and decode in the
+		 * background. */
 		w = winwidget_create_loading();
 		if (!w)
 			show_mini_usage();
@@ -338,13 +730,12 @@ void init_slideshow_mode(void)
 		else
 			target = filelist;
 
-		target = slideshow_load_first_valid(w, target);
 		if (!target) {
 			winwidget_destroy(w);
 			show_mini_usage();
 		}
 
-		slideshow_add_timers(w);
+		slideshow_start_load(w, target, LOAD_REASON_INITIAL, 1, FORWARD);
 		return;
 	}
 
@@ -358,41 +749,24 @@ void init_slideshow_mode(void)
 	if (!w)
 		show_mini_usage();
 
+	winwidget_show(w);
+
 	if (opt.start_list_at && !path_is_url(opt.start_list_at)) {
 		struct stat st;
+
 		if (!stat(opt.start_list_at, &st) && S_ISREG(st.st_mode)) {
 			feh_file *preview = feh_file_new(opt.start_list_at);
 			gib_list *node = gib_list_new();
-			char status[PATH_MAX + 32];
 
 			node->data = preview;
-
-			snprintf(status, sizeof(status), "Loading %s...", preview->name);
-			winwidget_set_status(w, status);
-
-			if (winwidget_loadimage(w, preview) && w->im
-					&& !feh_should_ignore_image(w->im)) {
-				w->mode = MODE_NORMAL;
-				w->file = node;
-				w->im_w = gib_imlib_image_get_width(w->im);
-				w->im_h = gib_imlib_image_get_height(w->im);
-				winwidget_reset_image(w);
-				winwidget_render_image(w, 1, 0);
-				preview_temp_node = node;
-			} else {
-				winwidget_free_image(w);
-				feh_file_free(preview);
-				node->data = NULL;
-				gib_list_free(node);
-			}
+			preview_temp_node = node;
+			slideshow_start_load(w, node,
+					LOAD_REASON_START_AT_PREVIEW, 1, FORWARD);
 		}
 	}
 
-	if (!w->im) {
+	if (!w->im && !w->load_job)
 		winwidget_set_status(w, "Scanning...");
-	}
-
-	winwidget_show(w);
 
 	feh_scan_start();
 	feh_add_timer(cb_scan_poll, w, 0.05, "SCAN_POLL");
@@ -400,9 +774,81 @@ void init_slideshow_mode(void)
 	return;
 }
 
+void slideshow_window_closing(winwidget w)
+{
+	if (load_window == w || (w && w->load_job))
+		slideshow_cancel_load();
+
+	if (load_standin) {
+		if (w && w->file == load_standin)
+			w->file = NULL;
+		slideshow_free_standin(load_standin);
+		load_standin = NULL;
+	}
+}
+
+/*
+ * Reload the current image without blocking the event loop.  The slideshow
+ * viewer uses the same asynchronous path as navigation; other window types
+ * (thumbnails, multiwindow, in-place edits) keep the synchronous behavior.
+ */
+void slideshow_reload_image(winwidget w, int resize, int force_new)
+{
+	feh_file *file;
+	gib_list *node;
+	int reason;
+	int step = FORWARD;
+
+	if (!w || !opt.slideshow || w->type != WIN_TYPE_SLIDESHOW
+			|| w->caption_entry) {
+		feh_reload_image(w, resize, force_new);
+		return;
+	}
+
+	if (w->load_job && load_window == w && load_target) {
+		/* A load is already pending: reload its target rather than the
+		 * image which happens to be visible underneath the overlay. */
+		node = load_target;
+		reason = load_reason;
+		step = load_step;
+	} else if (w->file && w->file->data
+			&& !(preview_temp_node && w->file == preview_temp_node)) {
+		node = w->file;
+		reason = LOAD_REASON_RELOAD;
+	} else {
+		feh_reload_image(w, resize, force_new);
+		return;
+	}
+
+	file = FEH_FILE(node->data);
+
+	/* A converted copy may predate an in-place edit; drop it so the child
+	 * re-reads the original file. */
+	if (opt.use_conversion_cache && conversion_cache) {
+		char *sfn = gib_hash_get(conversion_cache, file->filename);
+
+		if (sfn) {
+			free(sfn);
+			gib_hash_set(conversion_cache, file->filename, NULL);
+		}
+	}
+
+	(void) force_new;
+	slideshow_start_load(w, node, reason, resize, step);
+}
+
 void cb_slide_timer(void *data)
 {
-	slideshow_change_image((winwidget) data, SLIDE_NEXT, 1);
+	winwidget w = (winwidget) data;
+
+	if (w && w->load_job) {
+		if (opt.slideshow_delay > 0.0)
+			feh_add_timer(cb_slide_timer, w, opt.slideshow_delay,
+					"SLIDE_CHANGE");
+		return;
+	}
+
+	slideshow_change_image(w, SLIDE_NEXT, 1);
 	return;
 }
 
@@ -412,6 +858,11 @@ void cb_reload_timer(void *data)
 	char *current_filename;
 
 	winwidget w = (winwidget) data;
+
+	if (w && w->load_job) {
+		feh_add_unique_timer(cb_reload_timer, w, opt.reload);
+		return;
+	}
 
 	/*
 	 * multi-window mode has no concept of a "current file" and
@@ -462,195 +913,160 @@ void cb_reload_timer(void *data)
 		w->file = current_file;
 	}
 
-	feh_reload_image(w, 1, 0);
+	slideshow_reload_image(w, 1, 0);
 	feh_add_unique_timer(cb_reload_timer, w, opt.reload);
 	return;
 }
 
 void slideshow_change_image(winwidget winwid, int change, int render)
 {
-	gib_list *last = NULL;
-	gib_list *previous_file = current_file;
-	int i = 0;
+	gib_list *base;
+	gib_list *previous_file;
+	gib_list *target = NULL;
 	int jmp = 1;
-	/* We can't use filelist_len in the for loop, since that changes when we
-	 * encounter invalid images.
-	 */
+	int step;
 	int our_filelist_len = filelist_len;
 
 	/* feh-dx: while an initial scan is still running there may be no current
 	 * filelist entry yet (e.g. only the --start-at preview is shown). */
-	if (!current_file && feh_scan_pending())
+	if (!current_file && feh_scan_pending() && !winwid->load_job)
 		return;
-
-	if (opt.slideshow_delay > 0.0)
-		feh_add_timer(cb_slide_timer, winwid, opt.slideshow_delay, "SLIDE_CHANGE");
 
 	/* Without this, clicking a one-image slideshow reloads it. Not very *
 	   intelligent behaviour :-) */
 	if (filelist_len < 2 && opt.on_last_slide != ON_LAST_SLIDE_QUIT)
 		return;
 
+	/*
+	 * If a load is already pending, navigate relative to its target so that
+	 * repeatedly pressing "next" skips images instead of retrying the same
+	 * one.
+	 */
+	base = (winwid->load_job && load_target) ? load_target : current_file;
+	previous_file = base;
+
 	/* Ok. I do this in such an odd way to ensure that if the last or first *
 	   image is not loadable, it will go through in the right direction to *
 	   find the correct one. Otherwise SLIDE_LAST would try the last file, *
 	   then loop forward to find a loadable one. */
 	if (change == SLIDE_FIRST) {
-		current_file = gib_list_last(filelist);
+		base = gib_list_last(filelist);
 		change = SLIDE_NEXT;
 		previous_file = NULL;
 	} else if (change == SLIDE_LAST) {
-		current_file = filelist;
+		base = filelist;
 		change = SLIDE_PREV;
 		previous_file = NULL;
 	}
 
-	/* The for loop prevents us looping infinitely */
-	for (i = 0; i < our_filelist_len; i++) {
-		winwidget_free_image(winwid);
-#ifdef HAVE_LIBEXIF
-		/*
-		 * An EXIF data chunk requires up to 50 kB of space. For large and
-		 * long-running slideshows, this would acculumate gigabytes of
-		 * EXIF data after a few days. We therefore do not cache EXIF data
-		 * in slideshows.
-		 */
-		if (FEH_FILE(winwid->file->data)->ed) {
-			exif_data_unref(FEH_FILE(winwid->file->data)->ed);
-			FEH_FILE(winwid->file->data)->ed = NULL;
-		}
-#endif
-		switch (change) {
-		case SLIDE_NEXT:
-			current_file = feh_list_jump(filelist, current_file, FORWARD, 1);
-			break;
-		case SLIDE_PREV:
-			current_file = feh_list_jump(filelist, current_file, BACK, 1);
-			break;
-		case SLIDE_RAND:
-			if (filelist_len > 1) {
-				current_file = feh_list_jump(filelist, current_file, FORWARD,
+	if (!base || gib_list_find_by_data(filelist, base->data) != base)
+		base = filelist;
+
+	switch (change) {
+	case SLIDE_NEXT:
+		target = feh_list_jump(filelist, base, FORWARD, 1);
+		break;
+	case SLIDE_PREV:
+		target = feh_list_jump(filelist, base, BACK, 1);
+		break;
+	case SLIDE_RAND:
+		if (filelist_len > 1) {
+			target = feh_list_jump(filelist, base, FORWARD,
 					(random() % (filelist_len - 1)) + 1);
-				change = SLIDE_NEXT;
-			}
-			break;
-		case SLIDE_JUMP_FWD:
-			if (filelist_len < 5)
-				jmp = 1;
-			else if (filelist_len < 40)
-				jmp = 2;
-			else
-				jmp = filelist_len / 20;
-			if (!jmp)
-				jmp = 2;
-			current_file = feh_list_jump(filelist, current_file, FORWARD, jmp);
-			/* important. if the load fails, we only want to step on ONCE to
-			   try the next file, not another jmp */
 			change = SLIDE_NEXT;
-			break;
-		case SLIDE_JUMP_BACK:
-			if (filelist_len < 5)
-				jmp = 1;
-			else if (filelist_len < 40)
-				jmp = 2;
-			else
-				jmp = filelist_len / 20;
-			if (!jmp)
-				jmp = 2;
-			current_file = feh_list_jump(filelist, current_file, BACK, jmp);
-			/* important. if the load fails, we only want to step back ONCE to
-			   try the previous file, not another jmp */
-			change = SLIDE_NEXT;
-			break;
-		case SLIDE_JUMP_NEXT_DIR:
-			{
-				char old_dir[PATH_MAX], new_dir[PATH_MAX];
-				int j;
-
-				feh_file_dirname(old_dir, FEH_FILE(current_file->data), PATH_MAX);
-
-				for (j = 0; j < our_filelist_len; j++) {
-					current_file = feh_list_jump(filelist, current_file, FORWARD, 1);
-					feh_file_dirname(new_dir, FEH_FILE(current_file->data), PATH_MAX);
-					if (strcmp(old_dir, new_dir) != 0)
-						break;
-				}
-			}
-			change = SLIDE_NEXT;
-			break;
-		case SLIDE_JUMP_PREV_DIR:
-			{
-				char old_dir[PATH_MAX], new_dir[PATH_MAX];
-				int j;
-
-				/* Start the search from the previous file in case we are on
-				   the first file of a directory */
-				current_file = feh_list_jump(filelist, current_file, BACK, 1);
-				feh_file_dirname(old_dir, FEH_FILE(current_file->data), PATH_MAX);
-
-				for (j = 0; j < our_filelist_len; j++) {
-					current_file = feh_list_jump(filelist, current_file, BACK, 1);
-					feh_file_dirname(new_dir, FEH_FILE(current_file->data), PATH_MAX);
-					if (strcmp(old_dir, new_dir) != 0)
-						break;
-				}
-
-				/* Next file is the first entry of prev_dir */
-				current_file = feh_list_jump(filelist, current_file, FORWARD, 1);
-			}
-			change = SLIDE_NEXT;
-			break;
-		default:
-			eprintf("BUG!\n");
-			break;
 		}
+		break;
+	case SLIDE_JUMP_FWD:
+		if (filelist_len < 5)
+			jmp = 1;
+		else if (filelist_len < 40)
+			jmp = 2;
+		else
+			jmp = filelist_len / 20;
+		if (!jmp)
+			jmp = 2;
+		target = feh_list_jump(filelist, base, FORWARD, jmp);
+		/* important. if the load fails, we only want to step on ONCE to
+		   try the next file, not another jmp */
+		change = SLIDE_NEXT;
+		break;
+	case SLIDE_JUMP_BACK:
+		if (filelist_len < 5)
+			jmp = 1;
+		else if (filelist_len < 40)
+			jmp = 2;
+		else
+			jmp = filelist_len / 20;
+		if (!jmp)
+			jmp = 2;
+		target = feh_list_jump(filelist, base, BACK, jmp);
+		/* important. if the load fails, we only want to step back ONCE to
+		   try the previous file, not another jmp */
+		change = SLIDE_NEXT;
+		break;
+	case SLIDE_JUMP_NEXT_DIR:
+		{
+			char old_dir[PATH_MAX], new_dir[PATH_MAX];
+			gib_list *cur = base;
+			int j;
 
-		if (last) {
-			filelist = feh_file_remove_from_list(filelist, last);
-			last = NULL;
-		}
+			feh_file_dirname(old_dir, FEH_FILE(cur->data), PATH_MAX);
 
-		if (opt.on_last_slide == ON_LAST_SLIDE_HOLD && previous_file &&
-			((current_file == filelist && change == SLIDE_NEXT) ||
-			(previous_file == filelist && change == SLIDE_PREV))) {
-				current_file = previous_file;
-		}
-
-		/* feh-dx: show that a slow (e.g. remote) image is being decoded. */
-		winwidget_set_busy(winwid, 1);
-
-		if (winwidget_loadimage(winwid, FEH_FILE(current_file->data))) {
-			int w = gib_imlib_image_get_width(winwid->im);
-			int h = gib_imlib_image_get_height(winwid->im);
-			if (feh_should_ignore_image(winwid->im)) {
-				last = current_file;
-				continue;
+			for (j = 0; j < our_filelist_len; j++) {
+				cur = feh_list_jump(filelist, cur, FORWARD, 1);
+				feh_file_dirname(new_dir, FEH_FILE(cur->data), PATH_MAX);
+				if (strcmp(old_dir, new_dir) != 0)
+					break;
 			}
-			winwid->mode = MODE_NORMAL;
-			winwid->file = current_file;
-			if ((winwid->im_w != w) || (winwid->im_h != h))
-				winwid->had_resize = 1;
-			winwidget_reset_image(winwid);
-			winwid->im_w = w;
-			winwid->im_h = h;
-			if (render) {
-				winwidget_render_image(winwid, 1, 0);
+			target = cur;
+		}
+		change = SLIDE_NEXT;
+		break;
+	case SLIDE_JUMP_PREV_DIR:
+		{
+			char old_dir[PATH_MAX], new_dir[PATH_MAX];
+			gib_list *cur = base;
+			int j;
+
+			/* Start the search from the previous file in case we are on
+			   the first file of a directory */
+			cur = feh_list_jump(filelist, cur, BACK, 1);
+			feh_file_dirname(old_dir, FEH_FILE(cur->data), PATH_MAX);
+
+			for (j = 0; j < our_filelist_len; j++) {
+				cur = feh_list_jump(filelist, cur, BACK, 1);
+				feh_file_dirname(new_dir, FEH_FILE(cur->data), PATH_MAX);
+				if (strcmp(old_dir, new_dir) != 0)
+					break;
 			}
-			break;
-		} else
-			last = current_file;
+
+			/* Next file is the first entry of prev_dir */
+			target = feh_list_jump(filelist, cur, FORWARD, 1);
+		}
+		change = SLIDE_NEXT;
+		break;
+	default:
+		eprintf("BUG!\n");
+		break;
 	}
-	if (last)
-		filelist = feh_file_remove_from_list(filelist, last);
 
-	winwidget_set_busy(winwid, 0);
+	if (!target)
+		return;
 
-	if (filelist_len == 0)
-		eprintf("No more slides in show");
+	if (opt.on_last_slide == ON_LAST_SLIDE_HOLD && previous_file &&
+		((target == filelist && change == SLIDE_NEXT) ||
+		(previous_file == filelist && change == SLIDE_PREV))) {
+			target = previous_file;
+	}
 
+	step = (change == SLIDE_PREV) ? BACK : FORWARD;
+
+	if (!winwid->load_job && target == current_file)
+		return;
+
+	slideshow_start_load(winwid, target, LOAD_REASON_NAV, render, step);
 	return;
 }
-
 void slideshow_pause_toggle(winwidget w)
 {
 	if (!opt.paused) {
@@ -897,7 +1313,15 @@ void feh_filelist_image_remove(winwidget winwid, char do_delete)
 	if (winwid->type == WIN_TYPE_SLIDESHOW) {
 		gib_list *doomed;
 
+		/* feh-dx: while the directory is being scanned or the next image is
+		 * loading, the filelist and the displayed image's list entry may be
+		 * transient.  Refuse removals until the view has settled. */
+		if (feh_scan_pending() || winwid->load_job)
+			return;
+
 		doomed = current_file;
+		if (!doomed)
+			return;
 		/*
 		 * work around feh_list_jump exiting if ON_LAST_SLIDE_QUIT is set
 		 * and no further files are left (we need to delete first)
@@ -906,12 +1330,26 @@ void feh_filelist_image_remove(winwidget winwid, char do_delete)
 			feh_file_rm_and_free(filelist, doomed);
 			exit(0);
 		}
-		if (doomed->next) {
-			slideshow_change_image(winwid, SLIDE_NEXT, 0);
+		if (filelist_len > 1) {
+			if (doomed->next)
+				slideshow_change_image(winwid, SLIDE_NEXT, 0);
+			else
+				slideshow_change_image(winwid, SLIDE_PREV, 0);
 		}
-		else {
-			slideshow_change_image(winwid, SLIDE_PREV, 0);
+		/* The asynchronous load keeps the old image on screen until the next
+		 * one is ready, so keep a private copy of its file entry instead of
+		 * leaving winwid->file dangling after the list node is freed. */
+		if (winwid->file == doomed) {
+			if (load_standin) {
+				slideshow_free_standin(load_standin);
+				load_standin = NULL;
+			}
+			load_standin = gib_list_new();
+			load_standin->data = feh_file_new(FEH_FILE(doomed->data)->filename);
+			winwid->file = load_standin;
 		}
+		if (current_file == doomed)
+			current_file = NULL;
 		if (do_delete)
 			filelist = feh_file_rm_and_free(filelist, doomed);
 		else

@@ -910,7 +910,10 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 		&& !opt.multiwindow && !opt.index && !opt.thumbs
 		&& !opt.list && !opt.customlist
 		&& !opt.loadables && !opt.unloadables
-		&& !opt.bgmode && !opt.output && !opt.filelistfile;
+		&& !opt.bgmode && !opt.output && !opt.filelistfile
+		&& !opt.preload
+		/* Metadata sorts need the complete, stat'ed list up front. */
+		&& (opt.sort < SORT_SIZE);
 
 	feh_scan_set_deferred(defer);
 
@@ -932,17 +935,20 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 				char *arg = argv[optind++];
 				char *tmp = estrdup(arg);
 				char *slash = strrchr(tmp, '/');
+				char *dir = ".";
+
 				opt.start_list_at = estrdup(arg);
 				if (slash) {
-					if (slash == tmp) {
-						add_file_to_filelist_recursively("/", FILELIST_FIRST);
-					} else {
+					if (slash == tmp)
+						dir = "/";
+					else {
 						*slash = '\0';
-						add_file_to_filelist_recursively(tmp, FILELIST_FIRST);
+						dir = tmp;
 					}
-				} else {
-					add_file_to_filelist_recursively(".", FILELIST_FIRST);
 				}
+				add_file_to_filelist_recursively((char *) dir, FILELIST_FIRST);
+				original_file_items = gib_list_add_front(original_file_items,
+						estrdup(dir));
 				free(tmp);
 			}
 		}

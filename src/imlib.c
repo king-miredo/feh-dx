@@ -215,6 +215,12 @@ int num_xinerama_screens;
 #endif				/* HAVE_LIBXINERAMA */
 
 gib_hash* conversion_cache = NULL;
+/*
+ * Path of a temporary file currently being created by an external loader.
+ * Only used by the asynchronous load child so its signal handler can remove a
+ * partial download/conversion when the job is cancelled.
+ */
+char *feh_load_tempfile = NULL;
 
 int childpid = 0;
 
@@ -613,6 +619,7 @@ static feh_anim *feh_anim_try_init(Imlib_Image *im, char *path)
 	a->file = estrdup(path);
 	a->frame = 1;
 	a->frame_count = finfo.frame_count;
+	a->frame_delay = finfo.frame_delay;
 	a->next_time = feh_get_time() + feh_anim_delay_sec(finfo.frame_delay);
 
 	feh_anim_compose(canvas, raw, &finfo, a, 1);
@@ -627,6 +634,44 @@ static feh_anim *feh_anim_try_init(Imlib_Image *im, char *path)
 	imlib_free_image();
 
 	*im = canvas;
+	return a;
+}
+
+/*
+ * Build animation state from metadata transferred by a load_job child.  The
+ * child already composed the first frame and applied EXIF orientation, so the
+ * parent must not touch the pixels again.
+ */
+feh_anim *feh_anim_from_meta(const char *path, int unlink_file,
+		int frame_count, int frame_delay,
+		int prev_flags, int prev_x, int prev_y, int prev_w, int prev_h,
+		Imlib_Image prev_im)
+{
+	feh_anim *a;
+
+	if (!path || frame_count <= 1) {
+		if (prev_im) {
+			imlib_context_set_image(prev_im);
+			imlib_free_image();
+		}
+		return NULL;
+	}
+
+	a = emalloc(sizeof(feh_anim));
+	memset(a, 0, sizeof(feh_anim));
+	a->file = estrdup((char *)path);
+	a->unlink = unlink_file ? 1 : 0;
+	a->frame = 1;
+	a->frame_count = frame_count;
+	a->frame_delay = frame_delay;
+	a->next_time = feh_get_time() + feh_anim_delay_sec(frame_delay);
+	a->prev_flags = prev_flags;
+	a->prev_x = prev_x;
+	a->prev_y = prev_y;
+	a->prev_w = prev_w;
+	a->prev_h = prev_h;
+	a->prev_im = prev_im;
+
 	return a;
 }
 
@@ -797,8 +842,10 @@ static int feh_load_image_internal(Imlib_Image * im, feh_file * file, feh_anim *
 			// add_file_to_rm_filelist duplicates tmpname
 			add_file_to_rm_filelist(tmpname);
 
-		if (!opt.use_conversion_cache)
+		if (!opt.use_conversion_cache) {
+			feh_load_tempfile = NULL;
 			free(tmpname);
+		}
 	} else if (im) {
 #ifdef IMLIB_IMAGE_ANIMATED
 		if (!err && *im && anim_out)
@@ -1018,6 +1065,8 @@ static char *feh_dcraw_load_image(char *filename)
 	char *sfn;
 	int fd = -1;
 
+	feh_load_tempfile = NULL;
+
 	if (opt.use_conversion_cache) {
 		if (!conversion_cache)
 			conversion_cache = gib_hash_new();
@@ -1047,9 +1096,12 @@ static char *feh_dcraw_load_image(char *filename)
 		return NULL;
 	}
 
+	feh_load_tempfile = sfn;
+
 	childpid = fork();
 	if (childpid == -1) {
 		weprintf("%s: Can't load with dcraw. Fork failed:", filename);
+		feh_load_tempfile = NULL;
 		unlink(sfn);
 		free(sfn);
 		close(fd);
@@ -1066,6 +1118,7 @@ static char *feh_dcraw_load_image(char *filename)
 	int status;
 	waitpid(-1, &status, 0);
 	if (WIFSIGNALED(status)) {
+		feh_load_tempfile = NULL;
 		unlink(sfn);
 		free(sfn);
 		sfn = NULL;
@@ -1090,6 +1143,8 @@ static char *feh_magick_load_image(char *filename)
 	int status;
 	char created_tempdir = 0;
 
+	feh_load_tempfile = NULL;
+
 	if (opt.use_conversion_cache) {
 		if (!conversion_cache)
 			conversion_cache = gib_hash_new();
@@ -1118,6 +1173,8 @@ static char *feh_magick_load_image(char *filename)
 		free(sfn);
 		return NULL;
 	}
+
+	feh_load_tempfile = sfn;
 
 	/*
 	 * We could use png:fd:(whatever mkstemp returned) as target filename
@@ -1144,6 +1201,7 @@ static char *feh_magick_load_image(char *filename)
 
 	if ((childpid = fork()) < 0) {
 		weprintf("%s: Can't load with imagemagick. Fork failed:", filename);
+		feh_load_tempfile = NULL;
 		unlink(sfn);
 		free(sfn);
 		sfn = NULL;
@@ -1176,6 +1234,7 @@ static char *feh_magick_load_image(char *filename)
 		waitpid(childpid, &status, 0);
 		kill(childpid, SIGKILL);
 		if (opt.conversion_timeout > 0 && !alarm(0)) {
+			feh_load_tempfile = NULL;
 			unlink(sfn);
 			free(sfn);
 			sfn = NULL;
@@ -1232,8 +1291,15 @@ static int curl_quit_function(void *clientp,  double dltotal,  double dlnow, dou
 {
 	// ignore "unused parameter" warnings
 	(void)clientp;
-	(void)dltotal;
-	(void)dlnow;
+#if LIBCURL_VERSION_NUM >= 0x072000 /* 07.32.0 */
+	feh_load_progress_report(FEH_LOAD_PHASE_READ,
+			dltotal > 0 ? (int)((dlnow * 100) / dltotal) : -1,
+			(long long)dlnow, (long long)dltotal);
+#else
+	feh_load_progress_report(FEH_LOAD_PHASE_READ,
+			dltotal > 0 ? (int)((dlnow * 100) / dltotal) : -1,
+			(long long)dlnow, (long long)dltotal);
+#endif
 	(void)ultotal;
 	(void)ulnow;
 	if (sig_exit) {
@@ -1257,6 +1323,8 @@ static char *feh_http_load_image(char *url)
 	char *tmpname;
 	char *basename;
 	char *path = NULL;
+
+	feh_load_tempfile = NULL;
 
 	if (opt.use_conversion_cache) {
 		if (!conversion_cache)
@@ -1306,6 +1374,9 @@ static char *feh_http_load_image(char *url)
 #endif
 	free(tmpname);
 
+	if (fd != -1)
+		feh_load_tempfile = sfn;
+
 	if (fd != -1) {
 		sfp = fdopen(fd, "w+");
 		if (sfp != NULL) {
@@ -1347,6 +1418,7 @@ static char *feh_http_load_image(char *url)
 				if (res != CURLE_ABORTED_BY_CALLBACK) {
 					weprintf("open url: %s", ebuff);
 				}
+				feh_load_tempfile = NULL;
 				unlink(sfn);
 				close(fd);
 				free(sfn);
@@ -1360,6 +1432,7 @@ static char *feh_http_load_image(char *url)
 			return sfn;
 		} else {
 			weprintf("open url: fdopen failed:");
+			feh_load_tempfile = NULL;
 			unlink(sfn);
 			free(sfn);
 			close(fd);

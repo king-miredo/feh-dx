@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "feh.h"
 #include "filelist.h"
+#include "load_job.h"
 #include "winwidget.h"
 #include "timers.h"
 #include "options.h"
@@ -121,7 +122,7 @@ static void feh_process_signal(void)
 			else if (signo == SIGUSR2)
 				slideshow_change_image(winwid, SLIDE_PREV, 1);
 		} else {
-			feh_reload_image(winwid, 0, 0);
+			slideshow_reload_image(winwid, 0, 0);
 		}
 	} else if (opt.multiwindow) {
 		for (i = window_num - 1; i >= 0; i--)
@@ -212,9 +213,10 @@ int feh_main_iteration(int block)
 	/* Timers */
 	ft = first_timer;
 	/* Don't do timers if we're zooming/panning/etc or if we are paused.
-	 * feh-dx: except while a background scan is in progress, so the viewer
-	 * keeps updating (and eventually finalizes) even when paused. */
+	 * feh-dx: except while a background scan or image load is in progress, so
+	 * the viewer keeps updating (and eventually finalizes) even when paused. */
 	if (ft && (((opt.mode == MODE_NORMAL) && !opt.paused)
+				|| feh_load_job_active()
 				|| (ft->name && !strcmp(ft->name, "SCAN_POLL")))) {
 		int timer_is_earliest = 1;
 		double wait_time;
@@ -330,6 +332,7 @@ int feh_main_iteration(int block)
 void feh_clean_exit(void)
 {
 	feh_scan_cancel();
+	feh_load_job_cancel_all();
 
 	delete_rm_files();
 

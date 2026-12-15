@@ -122,6 +122,18 @@ It opens a window and displays the first image in it;
 the slideshow position can be advanced
 .Pq or otherwise changed
 using keyboard and mouse shortcuts.
+.
+.Pp
+.
+Directory scans and image decoding run in the background, so the window appears
+immediately and the previous image stays visible while the next one is loading.
+Loading and decoding progress is shown in the window title and as an overlay on
+the image.  Navigating to another image abandons the pending load; the
+.Aq escape
+key is not used for cancelling loads.
+The right-click menu contains a
+.Qq Slideshow
+submenu with pause, delay, on-last-slide and next/previous image entries.
 In slideshow mode, images can be deleted either from the filelist or from the
 disk, a changed filelist can also be saved to the disk and reopened at a later
 time.
@@ -227,7 +239,7 @@ Specify a shell command as an action to perform on the image.
 In slideshow or multiwindow mode, the action will be run when the
 .Cm action_0
 key
-.Pq default: Return
+.Pq default: 0
 is pressed.
 In list mode, it will be run for each file, and in loadable/unloadable mode,
 it will be run for each loadable/unloadable file, respectively.
@@ -1737,7 +1749,7 @@ Use the arrow keys and return to select items, and
 .Aq escape
 to close the menu.
 .
-.It n , Ao Right Ac Bq next_img
+.It n , Ao Right Ac , Ao Return Ac Bq next_img
 .
 Show next image.
 Selects the next image in thumbnail mode.
@@ -1846,11 +1858,10 @@ is used, this also flips the image in the underlying file
 Execute the corresponding action
 .Pq 0 = Cm \-\-action , No 1 = Cm \-\-action1 No etc.
 .
-.It Ao Return Ac Bq action_0
+.It Ao Return Ac Bq next_img
 .
-Run the command defined by
-.Cm \-\-action
-.
+Show the next image (same as
+.Cm next_img ) .
 .It Ao Home Ac Bq jump_first
 .
 Show first image

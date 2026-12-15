@@ -100,6 +100,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 enum mode_type { MODE_NORMAL = 0, MODE_PAN, MODE_ZOOM, MODE_ROTATE, MODE_BLUR, MODE_NEXT
 };
 
+/* Progress phases reported by asynchronous image loading. */
+enum feh_load_phase {
+	FEH_LOAD_PHASE_NONE = 0,
+	FEH_LOAD_PHASE_READ = 1,
+	FEH_LOAD_PHASE_DECODE = 2
+};
+void feh_load_progress_report(int phase, int percent, long long done,
+		long long total);
+
 enum bgmode_type { BG_MODE_NONE = 0, BG_MODE_TILE, BG_MODE_CENTER,
 	BG_MODE_SCALE, BG_MODE_FILL, BG_MODE_MAX
 };
@@ -156,10 +165,16 @@ int feh_load_image(Imlib_Image * im, feh_file * file);
 int feh_load_image_anim(Imlib_Image * im, feh_file * file, feh_anim ** anim_out);
 void feh_anim_free(feh_anim * a);
 int feh_anim_step(Imlib_Image canvas, feh_anim * a, double now);
+feh_anim *feh_anim_from_meta(const char *path, int unlink_file,
+		int frame_count, int frame_delay,
+		int prev_flags, int prev_x, int prev_y, int prev_w, int prev_h,
+		Imlib_Image prev_im);
 #endif
 void show_mini_usage(void);
 void slideshow_change_image(winwidget winwid, int change, int render);
 void slideshow_pause_toggle(winwidget w);
+void slideshow_window_closing(winwidget w);
+void slideshow_reload_image(winwidget w, int resize, int force_new);
 void init_keyevents(void);
 void init_buttonbindings(void);
 void setup_stdin(void);
@@ -229,6 +244,8 @@ extern Screen *scr;
 extern unsigned char reset_output;
 extern feh_menu *menu_main;
 extern feh_menu *menu_close;
+extern gib_hash *conversion_cache;
+extern char *feh_load_tempfile;
 extern char *mode;		/* label for the current mode */
 
 /* to terminate long-running children with SIGALRM */

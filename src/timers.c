@@ -118,6 +118,11 @@ static void feh_remove_timer(char *name)
 	return;
 }
 
+void feh_remove_timer_by_name(char *name)
+{
+	feh_remove_timer(name);
+}
+
 
 void feh_add_timer(void (*func) (void *data), void *data, double in, char *name)
 {

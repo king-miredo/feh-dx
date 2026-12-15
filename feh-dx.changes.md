@@ -152,3 +152,31 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   - Hints are generated from the live `keys[]` table, so custom bindings from the feh-dx keys file
     are reflected automatically.
 - **Build validation:** `make -j4` completes without warnings.
+
+## Round 7: non-blocking image loading and slideshow menu
+
+- **Asynchronous image loading.**  Images are now decoded in a forked child process and transferred
+  back to the viewer through a shared memory file descriptor, so the UI keeps responding and the
+  previous image stays visible while the next one loads.
+  - Progress is reported while the file is being read (including HTTP transfers via libcurl) and
+    while it is being decoded.  For the first ~200 ms nothing is shown, so ordinary local loads
+    remain flicker-free.
+  - The window title and a centered overlay show `Loading file... 3.1 / 8.0 MB (39%)` followed by
+    `Decoding file... 42%`.  Redraws reuse a cached copy of the image underneath the status text.
+  - Navigating to the next/previous image, jumping, reloading or closing the window abandons the
+    pending load immediately (SIGTERM, then SIGKILL after two seconds as a fallback).  `Esc` keeps
+    its normal quit behavior and never cancels a load.
+  - Failed or ignored images are removed from the list and the search continues in the same
+    direction, as before.
+  - Animated images transfer their frame count, delay and previous-frame state, so animation keeps
+    working with the process-isolated loader; later frames are still decoded lazily by the parent.
+  - Explicit reloads (`r`, the Reload menu entry, `--reload` timers and inotify updates) use the same
+    asynchronous path in the slideshow viewer.
+- **Enter advances to the next image.**  `Return` is now part of `next_img` (together with
+  `Right`/`n`).  `action_0` stays available on `0` and `KP 0`, so `--action` still works.
+- **Slideshow options in the menu.**  The right-click menu now has a Slideshow submenu with:
+  - Pause/continue (same as `h`),
+  - Delay presets from 0.5 s to 60 s (or Off),
+  - On Last Slide: Loop, Hold or Quit,
+  - Next Image and Previous Image.
+- **Build validation:** `make -j4` completes without warnings.
