@@ -169,6 +169,8 @@ void init_magic(void);
 void feh_clean_exit(void);
 int feh_should_ignore_image(Imlib_Image * im);
 int feh_load_image(Imlib_Image * im, feh_file * file);
+/* feh-dx: decode from a buffer the loader already read (NULL clears it). */
+void feh_load_image_set_memory(const void *data, size_t size);
 #ifdef IMLIB_IMAGE_ANIMATED
 int feh_load_image_anim(Imlib_Image * im, feh_file * file, feh_anim ** anim_out);
 void feh_anim_free(feh_anim * a);

@@ -88,6 +88,18 @@ static int scan_auto_resolved = 0;
 static int scan_start_at_is_dir = 0;
 static char *scan_auto_dir = NULL;
 
+/*
+ * feh-dx: when a single-file argument is decoded immediately, starting the
+ * directory walk right away makes the scan and the image load compete for the
+ * same remote connection.  On kio-fuse/sftp the scan alone can keep the share
+ * busy for many seconds, delaying the very image the user asked for.  Hold
+ * the traversal until that image has been decoded (or failed), then let the
+ * scan run while the user is already looking at it.
+ */
+static int scan_hold_dir = 0;
+static int scan_hold_open = 1;
+static pthread_cond_t scan_hold_cond = PTHREAD_COND_INITIALIZER;
+
 feh_file *feh_file_new(char *filename)
 {
 	feh_file *newfile;
@@ -535,6 +547,22 @@ static void *scan_thread_main(void *data)
 				free(scan_auto_dir);
 				scan_auto_dir = estrdup(dir);
 				scan_auto_resolved = 1;
+
+				/* Stay out of the way of the first image load.
+				 * The wait is bounded so a load that never
+				 * reports back cannot stop the scan forever. */
+				if (scan_hold_dir) {
+					struct timespec deadline;
+
+					clock_gettime(CLOCK_REALTIME, &deadline);
+					deadline.tv_sec += 30;
+					while (!scan_hold_open && !scan_canceled) {
+						if (pthread_cond_timedwait(&scan_hold_cond,
+									&scan_mutex,
+									&deadline) == ETIMEDOUT)
+							break;
+					}
+				}
 				pthread_mutex_unlock(&scan_mutex);
 
 				free(root);
@@ -601,12 +629,34 @@ void feh_scan_start(void)
 
 	if (pthread_create(&scan_thread, NULL, scan_thread_main, NULL) != 0) {
 		weprintf("Could not start background scan thread, scanning synchronously");
+		/* The caller is blocked here, so the image hold must not apply. */
+		feh_scan_release_directory();
 		scan_thread_main(NULL);
 		return;
 	}
 
 	pthread_detach(scan_thread);
 	return;
+}
+
+/*
+ * Hold the directory traversal of a deferred single-file argument until the
+ * first image has been dealt with; see the comment on scan_hold_dir.
+ */
+void feh_scan_hold_directory(void)
+{
+	pthread_mutex_lock(&scan_mutex);
+	scan_hold_dir = 1;
+	scan_hold_open = 0;
+	pthread_mutex_unlock(&scan_mutex);
+}
+
+void feh_scan_release_directory(void)
+{
+	pthread_mutex_lock(&scan_mutex);
+	scan_hold_open = 1;
+	pthread_cond_broadcast(&scan_hold_cond);
+	pthread_mutex_unlock(&scan_mutex);
 }
 
 int feh_scan_poll(void)

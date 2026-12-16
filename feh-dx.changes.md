@@ -213,3 +213,31 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   navigation to the same path uses the cached copy.
 - **`FEH_IMAGE_CACHE_MB`** controls the cache budget in MiB (`0` disables it).
   The cache is freed on exit.
+
+## Round 9: keep the first image out of the directory scan's way
+
+- **The directory scan no longer competes with the first image.**  With a
+  single-file argument, the background directory walk used to start together
+  with the image load.  On a 20,495-entry kio-fuse/sftp folder the scan kept
+  the share busy: the file's first read took ~0.8 s, the decoder's reopen
+  waited 3.3 s behind the `scandir`, and its read took another 6.2 s, so the
+  image only appeared after ~10 s.  The walk is now held until the first image
+  is installed, the load fails, or the argument turns out to be a directory;
+  it then runs while the image is already on screen.  Measured on the same
+  file/folder: ~0.6 s from launch to visible image, with the 22 s listing
+  happening afterwards instead of on top of it.
+- **The named file is transferred once.**  The loader used to read the whole
+  file for the progress bar and then let Imlib2 read it again.  Files up to
+  64 MiB are now kept in memory and decoded from there
+  (`imlib_load_image_mem` / `imlib_load_image_frame_mem`), falling back to the
+  path for larger files or formats that need a real file.  This removes the
+  second transfer and the "100 % but nothing happens" pause; the progress
+  overlay now moves straight from reading to decoding.  Later frames of an
+  animation are still loaded from the path.
+- **The title keeps the file name while scanning.**  Once an image was on
+  screen, the scan status replaced the whole title (`feh-dx (listing
+  directory... 12s)`) until the listing finished.  The title is now the normal
+  title template plus the scan state, so the file name (and `[cached]`) stay
+  visible; a custom `--title` is honoured too.  The position shows `[0 of 0]`
+  until the scan completes, because the position is not known before the list
+  is built.

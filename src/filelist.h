@@ -97,6 +97,9 @@ int feh_scan_start_at_is_dir(void);
 const char *feh_scan_auto_dir(void);
 int feh_scan_pending(void);
 void feh_scan_start(void);
+/* feh-dx: keep the directory walk from competing with the first image load */
+void feh_scan_hold_directory(void);
+void feh_scan_release_directory(void);
 int feh_scan_poll(void);
 int feh_scan_finished(void);
 feh_file *feh_scan_take_preview(void);

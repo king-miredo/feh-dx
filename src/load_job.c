@@ -41,7 +41,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <sys/stat.h>
 #include <sys/wait.h>
 
-#define LOAD_CHUNK (256 * 1024)
 #define LOAD_KILL_AFTER 2.0
 
 enum load_phase {
@@ -285,10 +284,19 @@ static int child_progress_cb(Imlib_Image im, char percent,
 }
 
 /*
- * Read the file once to warm the page cache and to get reliable progress for
- * slow local media.  The actual decoder still reads from the file itself.
+ * Upper bound for decoding from a buffer.  Larger files are left to the
+ * decoder so we do not hold a second full copy of them in memory.
  */
-static void child_preread(const char *filename)
+#define LOAD_MEM_MAX (64 * 1024 * 1024)
+
+/*
+ * Read the file once, reporting progress as we go.  Up to LOAD_MEM_MAX the
+ * data is returned so the decoder can use it directly; that way a file on a
+ * slow share is transferred once instead of once for the progress bar and
+ * again for the decoder.  Larger files return NULL and are loaded from the
+ * path as before.
+ */
+static unsigned char *child_read_file(const char *filename, size_t * size_out)
 {
 	struct stat st;
 	unsigned char *buf;
@@ -296,29 +304,36 @@ static void child_preread(const char *filename)
 	long long total;
 	int fd;
 
+	*size_out = 0;
+
 	if (path_is_url((char *)filename))
-		return;
+		return NULL;
 
 	fd = open(filename, O_RDONLY);
 	if (fd < 0)
-		return;
+		return NULL;
 
 	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
 		close(fd);
-		return;
+		return NULL;
 	}
 
 	total = (long long) st.st_size;
-	buf = malloc(LOAD_CHUNK);
-	if (!buf) {
+	if (total > LOAD_MEM_MAX) {
 		close(fd);
-		return;
+		return NULL;
 	}
 
-	for (;;) {
+	buf = malloc((size_t) total);
+	if (!buf) {
+		close(fd);
+		return NULL;
+	}
+
+	while (done < total) {
 		ssize_t got;
 
-		got = read(fd, buf, LOAD_CHUNK);
+		got = read(fd, buf + done, (size_t) (total - done));
 		if (got < 0) {
 			if (errno == EINTR)
 				continue;
@@ -328,10 +343,17 @@ static void child_preread(const char *filename)
 			break;
 		done += got;
 		feh_load_progress_report(LOAD_PHASE_READ,
-				total ? (int) (done * 100 / total) : -1, done, total);
+				(int) (done * 100 / total), done, total);
 	}
-	free(buf);
 	close(fd);
+
+	if (done <= 0) {
+		free(buf);
+		return NULL;
+	}
+
+	*size_out = (size_t) done;
+	return buf;
 }
 
 static void child_send_result(int fd, struct load_result_msg *result)
@@ -454,6 +476,8 @@ static void child_main(load_job * job)
 #ifdef IMLIB_IMAGE_ANIMATED
 	feh_anim *anim = NULL;
 #endif
+	unsigned char *file_data;
+	size_t file_data_len = 0;
 	int ok;
 
 	/* Drop inherited temporary-file state before installing the cleanup
@@ -480,7 +504,9 @@ static void child_main(load_job * job)
 	if (job->quiet)
 		opt.quiet = 1;
 
-	child_preread(job->file->filename);
+	file_data = child_read_file(job->file->filename, &file_data_len);
+	if (file_data)
+		feh_load_image_set_memory(file_data, file_data_len);
 
 	ctx = imlib_context_new();
 	if (ctx)

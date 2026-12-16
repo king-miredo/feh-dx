@@ -769,6 +769,41 @@ static Imlib_Image feh_imlib_load_first(const char *path, Imlib_Load_Error *err,
 }
 #endif
 
+/*
+ * feh-dx: the background loader may hand us the file it has already read, so
+ * the decoder does not have to fetch it a second time over a slow link.  The
+ * buffer only needs to stay valid for the duration of the load.
+ */
+static const void *feh_mem_load_data = NULL;
+static size_t feh_mem_load_size = 0;
+
+void feh_load_image_set_memory(const void *data, size_t size)
+{
+	feh_mem_load_data = data;
+	feh_mem_load_size = data ? size : 0;
+}
+
+static Imlib_Image feh_imlib_load_memory(const char *path, int want_anim)
+{
+	Imlib_Image img;
+
+	if (!feh_mem_load_data || !feh_mem_load_size)
+		return NULL;
+
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (want_anim) {
+		img = imlib_load_image_frame_mem(path, 1,
+				feh_mem_load_data, feh_mem_load_size);
+		if (img)
+			return img;
+	}
+#else
+	(void) want_anim;
+#endif
+
+	return imlib_load_image_mem(path, feh_mem_load_data, feh_mem_load_size);
+}
+
 static int feh_load_image_internal(Imlib_Image * im, feh_file * file, feh_anim ** anim_out)
 {
 	Imlib_Load_Error err = IMLIB_LOAD_ERROR_NONE;
@@ -800,11 +835,18 @@ static int feh_load_image_internal(Imlib_Image * im, feh_file * file, feh_anim *
 	}
 	else {
 		if (feh_is_image(file, 0)) {
+			int want_anim = 0;
 #ifdef IMLIB_IMAGE_ANIMATED
-			*im = feh_imlib_load_first(file->filename, &err, anim_out != NULL);
-#else
-			*im = imlib_load_image_with_error_return(file->filename, &err);
+			want_anim = anim_out != NULL;
 #endif
+			*im = feh_imlib_load_memory(file->filename, want_anim);
+			if (!*im) {
+#ifdef IMLIB_IMAGE_ANIMATED
+				*im = feh_imlib_load_first(file->filename, &err, want_anim);
+#else
+				*im = imlib_load_image_with_error_return(file->filename, &err);
+#endif
+			}
 		} else {
 			feh_err = LOAD_ERROR_MAGICBYTES;
 			err = IMLIB_LOAD_ERROR_NO_LOADER_FOR_FILE_FORMAT;

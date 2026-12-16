@@ -127,8 +127,11 @@ using keyboard and mouse shortcuts.
 .
 Directory scans and image decoding run in the background, so the window appears
 immediately and the previous image stays visible while the next one is loading.
-A file named as the only argument is decoded right away while its directory is
-scanned in the background for navigation.
+A file named as the only argument is read once and decoded right away; the
+directory scan that provides navigation starts only after the image is on
+screen, so a large or remote directory listing cannot slow down the first
+image.  While that scan runs, the window title keeps the file name and appends
+the scan state.
 Loading and decoding progress is shown in the window title and as an overlay on
 the image.  Navigating to another image abandons the pending load; the
 .Aq escape

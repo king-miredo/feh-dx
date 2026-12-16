@@ -35,7 +35,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 static gib_list *preview_temp_node = NULL;
 static int start_at_preview_pending = 0;
-static char *scan_title_base = NULL;
 
 static gib_list *slideshow_resolve_start_at(gib_list * list)
 {
@@ -367,6 +366,9 @@ static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
 	winwidget_set_busy(w, 0);
 	winwidget_set_status(w, NULL);
 
+	/* The first image is up; let the deferred directory scan proceed. */
+	feh_scan_release_directory();
+
 	if (old_node == preview_temp_node && node != preview_temp_node)
 		slideshow_free_preview_temp();
 
@@ -385,6 +387,9 @@ static void slideshow_handle_failure(winwidget w, gib_list * node, int reason,
 
 	if (!w || !node)
 		return;
+
+	/* A failed first preview must not keep the directory scan waiting. */
+	feh_scan_release_directory();
 
 	if (reason == LOAD_REASON_START_AT_PREVIEW) {
 		if (w->file == node)
@@ -642,11 +647,6 @@ static void cb_scan_complete(winwidget w)
 		opt.start_list_at = NULL;
 	}
 
-	if (scan_title_base) {
-		free(scan_title_base);
-		scan_title_base = NULL;
-	}
-
 	if (w->file && w->file->data)
 		displayed = estrdup(FEH_FILE(w->file->data)->filename);
 
@@ -735,7 +735,7 @@ static void cb_scan_poll(void *data)
 	int found;
 	char path[PATH_MAX];
 	char status[PATH_MAX + 64];
-	char title[PATH_MAX + 64];
+	char title[PATH_MAX * 2 + 128];
 
 	feh_scan_poll();
 	found = feh_scan_found_count();
@@ -782,17 +782,28 @@ static void cb_scan_poll(void *data)
 							"Scanning... (%d files found)", found);
 				}
 				winwidget_set_status(w, status);
-			} else {
-				if (!scan_title_base)
-					scan_title_base = estrdup(PACKAGE);
+			} else if (w->file && w->file->data) {
+				/* The image is already on screen.  Keep its name
+				 * in the title instead of replacing the whole
+				 * thing with the scan state. */
+				char *base_title = opt.title
+					? feh_printf(opt.title,
+							FEH_FILE(w->file->data), w, 0)
+					: estrdup(PACKAGE);
+
 				if (listing)
 					snprintf(title, sizeof(title),
 							"%s (listing directory... %ds)",
-							scan_title_base, elapsed);
+							base_title, elapsed);
 				else
 					snprintf(title, sizeof(title),
 							"%s (%d files found, scanning...)",
-							scan_title_base, found);
+							base_title, found);
+				free(base_title);
+
+				if (w->from_cache)
+					strncat(title, " [cached]",
+							sizeof(title) - strlen(title) - 1);
 				winwidget_rename(w, title);
 			}
 		}
@@ -861,9 +872,12 @@ void init_slideshow_mode(void)
 		winwidget_set_status(w, "Scanning...");
 
 	/* Start decoding the exact file argument before touching its directory.
-	 * The scan is only needed for navigation and must not delay the image. */
+	 * The scan is only needed for navigation and must not delay the image.
+	 * Hold the directory walk until the image is on screen so both do not
+	 * fight over a slow remote share. */
 	if (feh_scan_auto_requested()) {
 		start_at_preview_pending = 0;
+		feh_scan_hold_directory();
 		slideshow_start_at_preview(w);
 	} else if (opt.start_list_at && !path_is_url(opt.start_list_at)) {
 		start_at_preview_pending = 1;
