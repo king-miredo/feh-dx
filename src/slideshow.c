@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "feh.h"
 #include "filelist.h"
+#include "imagecache.h"
 #include "load_job.h"
 #include "timers.h"
 #include "winwidget.h"
@@ -33,6 +34,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "signals.h"
 
 static gib_list *preview_temp_node = NULL;
+static int start_at_preview_pending = 0;
 static char *scan_title_base = NULL;
 
 static gib_list *slideshow_resolve_start_at(gib_list * list)
@@ -124,6 +126,8 @@ static char *load_last_title = NULL;
 
 static void cb_scan_complete(winwidget w);
 static void cb_load_poll(void *data);
+static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
+		feh_anim * anim, int from_cache);
 static void slideshow_handle_failure(winwidget w, gib_list * node, int reason,
 		int render, int step);
 
@@ -256,7 +260,33 @@ static void slideshow_start_load(winwidget w, gib_list * node, int reason,
 
 	slideshow_cancel_load();
 
-	job = load_job_start(FEH_FILE(node->data), 1);
+	/* Revisiting a recently displayed image should not touch the filesystem
+	 * at all.  Reloads deliberately bypass the cache (and drop the entry). */
+	if (reason != LOAD_REASON_RELOAD) {
+#ifdef IMLIB_IMAGE_ANIMATED
+		feh_anim *cached_anim = NULL;
+		Imlib_Image cached = feh_image_cache_get(
+				FEH_FILE(node->data)->filename, &cached_anim);
+#else
+		Imlib_Image cached = feh_image_cache_get(
+				FEH_FILE(node->data)->filename);
+#endif
+
+		if (cached) {
+			slideshow_install(w, node, cached, cached_anim, 1);
+
+			if (reason == LOAD_REASON_INITIAL)
+				slideshow_add_timers(w);
+			else if (reason == LOAD_REASON_NAV
+					&& opt.slideshow_delay > 0.0)
+				feh_add_timer(cb_slide_timer, w,
+						opt.slideshow_delay, "SLIDE_CHANGE");
+			return;
+		}
+	}
+
+	job = load_job_start(FEH_FILE(node->data), 1,
+			reason == LOAD_REASON_START_AT_PREVIEW);
 	if (!job) {
 		slideshow_handle_failure(w, node, reason, render, step);
 		return;
@@ -303,7 +333,7 @@ static void slideshow_set_file_info(feh_file * file, Imlib_Image im)
 }
 
 static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
-		feh_anim * anim)
+		feh_anim * anim, int from_cache)
 {
 	feh_file *file = FEH_FILE(node->data);
 	gib_list *old_node = w->file;
@@ -311,6 +341,7 @@ static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
 	winwidget_free_image(w);
 
 	w->im = im;
+	w->from_cache = from_cache ? 1 : 0;
 #ifdef IMLIB_IMAGE_ANIMATED
 	w->anim = anim;
 #else
@@ -483,7 +514,13 @@ static void slideshow_complete_load(winwidget w, int ok)
 	load_job_free(job);
 
 	if (ok && im) {
-		slideshow_install(w, node, im, anim);
+#ifdef IMLIB_IMAGE_ANIMATED
+		feh_image_cache_put(FEH_FILE(node->data)->filename, im, anim);
+#else
+		feh_image_cache_put(FEH_FILE(node->data)->filename, im);
+#endif
+
+		slideshow_install(w, node, im, anim, 0);
 
 		if (reason == LOAD_REASON_INITIAL)
 			slideshow_add_timers(w);
@@ -536,16 +573,74 @@ static void slideshow_try_preview(winwidget w)
 	}
 }
 
+/*
+ * Show the file named on the command line before the background scan has
+ * resolved it.  A single-file argument is an exact path, so it can be decoded
+ * right away; if it turns out to be a directory the load fails harmlessly and
+ * the scanner takes over.
+ */
+static void slideshow_start_at_preview(winwidget w)
+{
+	feh_file *preview;
+	gib_list *node;
+
+	if (!w || !opt.start_list_at || w->im || w->load_job
+			|| path_is_url(opt.start_list_at))
+		return;
+
+	preview = feh_file_new(opt.start_list_at);
+	node = gib_list_new();
+	node->data = preview;
+
+	if (preview_temp_node)
+		slideshow_free_preview_temp();
+	preview_temp_node = node;
+
+	slideshow_start_load(w, node, LOAD_REASON_START_AT_PREVIEW, 1, FORWARD);
+}
+
 static void cb_scan_complete(winwidget w)
 {
 	gib_list *target = NULL;
 	gib_list *standin = NULL;
 	char *displayed = NULL;
+	const char *auto_dir;
 	int need_load;
 	int had_image = (w->im != NULL);
 
 	feh_scan_discard_previews();
 	load_scan_complete_pending = 0;
+	start_at_preview_pending = 0;
+	/* Make sure every entry the worker has finished is merged before the
+	 * filelist is inspected; this function can be called from failure
+	 * handlers without going through cb_scan_poll() first. */
+	feh_scan_poll();
+	filelist_len = gib_list_length(filelist);
+
+	/* A deferred single-file argument was queued as the raw path.  Now that
+	 * the scanner knows which directory it lives in, remember that directory
+	 * so --reload rescans the right one. */
+	auto_dir = feh_scan_auto_dir();
+	if (auto_dir && opt.start_list_at) {
+		gib_list *l;
+
+		for (l = original_file_items; l; l = l->next) {
+			if (l->data && !strcmp((char *) l->data, opt.start_list_at)) {
+				free(l->data);
+				l->data = estrdup((char *) auto_dir);
+				break;
+			}
+		}
+	}
+
+	/* The argument turned out to be a directory; it cannot be a --start-at
+	 * target, and the fuzzy matcher would pick a wrong file.  The raw
+	 * argument is already recorded in original_file_items, which is the
+	 * right thing to rescan on --reload. */
+	if (feh_scan_start_at_is_dir() && opt.start_list_at) {
+		free(opt.start_list_at);
+		opt.start_list_at = NULL;
+	}
 
 	if (scan_title_base) {
 		free(scan_title_base);
@@ -645,6 +740,15 @@ static void cb_scan_poll(void *data)
 	feh_scan_poll();
 	found = feh_scan_found_count();
 
+	/* Decode the --start-at target (or the file named as the only argument)
+	 * as soon as the scanner has established that it is a file, without
+	 * waiting for the rest of the directory. */
+	if (start_at_preview_pending && feh_scan_auto_resolved()) {
+		start_at_preview_pending = 0;
+		if (!feh_scan_start_at_is_dir())
+			slideshow_start_at_preview(w);
+	}
+
 	/* Try a bounded number of preview candidates; most are valid images, but
 	 * do not block the UI for long if a directory contains many non-images. */
 	if (!w->im && !w->load_job)
@@ -741,9 +845,11 @@ void init_slideshow_mode(void)
 
 	/*
 	 * Deferred scan: map the loading window before the background thread
-	 * starts so the user gets immediate feedback.  If --start-at names a
-	 * regular file, decode and show it straight away; the directory scan
-	 * proceeds in the background.
+	 * starts so the user gets immediate feedback.  A single-file argument is
+	 * decoded right away from its exact path; the surrounding directory is
+	 * scanned in the background for navigation.  Other start targets are
+	 * decoded once the scanner has decided whether they are files or
+	 * directories; see cb_scan_poll().
 	 */
 	w = winwidget_create_loading();
 	if (!w)
@@ -751,24 +857,18 @@ void init_slideshow_mode(void)
 
 	winwidget_show(w);
 
-	if (opt.start_list_at && !path_is_url(opt.start_list_at)) {
-		struct stat st;
-
-		if (!stat(opt.start_list_at, &st) && S_ISREG(st.st_mode)) {
-			feh_file *preview = feh_file_new(opt.start_list_at);
-			gib_list *node = gib_list_new();
-
-			node->data = preview;
-			preview_temp_node = node;
-			slideshow_start_load(w, node,
-					LOAD_REASON_START_AT_PREVIEW, 1, FORWARD);
-		}
-	}
-
 	if (!w->im && !w->load_job)
 		winwidget_set_status(w, "Scanning...");
 
 	feh_scan_start();
+
+	if (feh_scan_auto_requested()) {
+		start_at_preview_pending = 0;
+		slideshow_start_at_preview(w);
+	} else if (opt.start_list_at && !path_is_url(opt.start_list_at)) {
+		start_at_preview_pending = 1;
+	}
+
 	feh_add_timer(cb_scan_poll, w, 0.05, "SCAN_POLL");
 
 	return;
@@ -821,6 +921,9 @@ void slideshow_reload_image(winwidget w, int resize, int force_new)
 	}
 
 	file = FEH_FILE(node->data);
+
+	/* The user asked to re-read this file; do not serve a cached copy. */
+	feh_image_cache_drop(file->filename);
 
 	/* A converted copy may predate an in-place edit; drop it so the child
 	 * re-reads the original file. */

@@ -180,3 +180,36 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   - On Last Slide: Loop, Hold or Quit,
   - Next Image and Previous Image.
 - **Build validation:** `make -j4` completes without warnings.
+
+## Round 8: faster startup on remote filesystems and image cache
+
+- **Window appears and the named image is decoded before the directory scan.**
+  When a single file is passed as the only argument, feh-dx used to `stat(2)`
+  it on the main thread before mapping the window.  On kio-fuse/sftp that stat
+  can block for as long as the directory listing, so the viewer window did not
+  appear at all until the remote side answered.  The window is now mapped
+  before the first status text is drawn, and the exact file argument is decoded
+  immediately while its containing directory is scanned in the background for
+  navigation.  Speculative preview failures (for example when the argument is
+  actually a directory) are kept quiet; the scanner reports real problems.
+  `--start-at` previews are likewise started from the scan poll instead of
+  before the first window flush.
+- **No working-directory font probes before the window maps.**  The bundled
+  fonts are now loaded by absolute path.  Imlib2 probes a bare font name
+  relative to the current directory before searching the font path, which on a
+  slow network mount could block the first window until the directory listing
+  was fetched.  This affected every image type, not just animated GIFs.
+- **Decoded image cache.**  Decoded images are kept in an LRU cache
+  (128 MiB by default).  Navigating back to a recently viewed file installs
+  the cached pixels immediately, without a load job or a filesystem
+  round-trip.  Animated images cache their first composed frame plus the
+  animation state, so playback resumes from the first frame without a partial
+  loop.  Converted/temporary animation files and images larger than half the
+  cache budget are not cached.
+- **Title bar `[cached]` marker.**  An image restored from the cache is marked
+  in the window title, so a file that changed on disk and therefore still
+  shows the old contents is explained.  `r`, the Reload menu entry and
+  `--reload`/auto-reload drop the cache entry and re-read the file; ordinary
+  navigation to the same path uses the cached copy.
+- **`FEH_IMAGE_CACHE_MB`** controls the cache budget in MiB (`0` disables it).
+  The cache is freed on exit.

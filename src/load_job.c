@@ -91,6 +91,7 @@ struct __load_job {
 	char *name;
 
 	int want_anim;
+	int quiet;
 	int state;
 	int cancelled;
 	int killed;
@@ -474,6 +475,11 @@ static void child_main(load_job * job)
 	child_progress_fd = job->prog_fd;
 	fcntl(child_progress_fd, F_SETFL, O_NONBLOCK);
 
+	/* Speculative previews may point at a directory; the scanner will report
+	 * any real problem with the file itself. */
+	if (job->quiet)
+		opt.quiet = 1;
+
 	child_preread(job->file->filename);
 
 	ctx = imlib_context_new();
@@ -523,7 +529,7 @@ static void child_main(load_job * job)
 	_exit(0);
 }
 
-load_job *load_job_start(feh_file * file, int want_anim)
+load_job *load_job_start(feh_file * file, int want_anim, int quiet)
 {
 	load_job *job;
 	int prog_pipe[2];
@@ -559,6 +565,7 @@ load_job *load_job_start(feh_file * file, int want_anim)
 	job->file = file;
 	job->name = estrdup(file->name);
 	job->want_anim = want_anim;
+	job->quiet = quiet;
 	job->state = LOAD_JOB_RUNNING;
 	job->started = job_now();
 

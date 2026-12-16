@@ -127,10 +127,24 @@ using keyboard and mouse shortcuts.
 .
 Directory scans and image decoding run in the background, so the window appears
 immediately and the previous image stays visible while the next one is loading.
+A file named as the only argument is decoded right away while its directory is
+scanned in the background for navigation.
 Loading and decoding progress is shown in the window title and as an overlay on
 the image.  Navigating to another image abandons the pending load; the
 .Aq escape
 key is not used for cancelling loads.
+Decoded images are kept in a small in-memory cache (128 MiB by default), so
+going back to a recently viewed image does not touch the filesystem or decode
+it again.  The cache size can be changed with the
+.Qq FEH_IMAGE_CACHE_MB
+environment variable;
+.Qq 0
+disables it.
+When an image was restored from the cache, the window title ends in
+.Qq [cached] ;
+press
+.Qq r
+to reload it from disk.
 The right-click menu contains a
 .Qq Slideshow
 submenu with pause, delay, on-last-slide and next/previous image entries.

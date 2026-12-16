@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "feh.h"
 #include "filelist.h"
+#include "imagecache.h"
 #include "load_job.h"
 #include "winwidget.h"
 #include "timers.h"
@@ -333,6 +334,7 @@ void feh_clean_exit(void)
 {
 	feh_scan_cancel();
 	feh_load_job_cancel_all();
+	feh_image_cache_reset();
 
 	delete_rm_files();
 

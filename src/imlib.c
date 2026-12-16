@@ -34,6 +34,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "feh.h"
 #include "filelist.h"
+#include "imagecache.h"
 #include "signals.h"
 #include "winwidget.h"
 #include "options.h"
@@ -267,9 +268,11 @@ void init_xinerama(void)
 
 void init_imlib_fonts(void)
 {
-	/* Set up the font stuff */
-	imlib_add_path_to_font_path(".");
-	imlib_add_path_to_font_path(PREFIX "/share/feh-dx/fonts");
+	/* Set up the font stuff.  Do not add "." to the font path: Imlib2 would
+	 * probe the process working directory (e.g. a slow FUSE mount) for every
+	 * font before the first window can be mapped.  The viewer's own font
+	 * directory is enough; users can add paths explicitly with --fontpath. */
+	imlib_add_path_to_font_path(FEH_FONT_DIR);
 
 	return;
 }
@@ -581,6 +584,43 @@ void feh_anim_free(feh_anim *a)
 	if (a->prev_im)
 		gib_imlib_free_image_and_decache(a->prev_im);
 	free(a);
+}
+
+/*
+ * Copy animation metadata for the image cache.  The clone never unlinks the
+ * frame file (the original animation still owns it) and gets its own copy of
+ * the compositing base image and playback clock.
+ */
+feh_anim *feh_anim_clone(const feh_anim *src)
+{
+	Imlib_Image restore;
+	feh_anim *a;
+
+	if (!src)
+		return NULL;
+
+	a = emalloc(sizeof(feh_anim));
+	memcpy(a, src, sizeof(feh_anim));
+	a->file = src->file ? estrdup(src->file) : NULL;
+	a->unlink = 0;
+	a->rendering = 0;
+	a->next_time = feh_get_time() + feh_anim_delay_sec(src->frame_delay);
+	a->prev_im = NULL;
+
+	if (src->prev_im) {
+		restore = imlib_context_get_image();
+		imlib_context_set_image(src->prev_im);
+		a->prev_im = imlib_clone_image();
+		if (restore)
+			imlib_context_set_image(restore);
+		if (!a->prev_im) {
+			free(a->file);
+			free(a);
+			return NULL;
+		}
+	}
+
+	return a;
 }
 
 static feh_anim *feh_anim_try_init(Imlib_Image *im, char *path)
@@ -954,6 +994,9 @@ void feh_reload_image(winwidget w, int resize, int force_new)
 
 	free(FEH_FILE(w->file->data)->caption);
 	FEH_FILE(w->file->data)->caption = NULL;
+
+	/* Force the image to be read from disk, not from the decoded cache. */
+	feh_image_cache_drop(FEH_FILE(w->file->data)->filename);
 
 	len = strlen(w->name) + sizeof("Reloading: ") + 1;
 	new_title = emalloc(len);

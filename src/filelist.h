@@ -90,6 +90,11 @@ int file_selector_all(const struct dirent *unused);
 void add_file_to_filelist_recursively(char *origpath, unsigned char level);
 /* feh-dx: background directory scanning for the slideshow viewer */
 void feh_scan_set_deferred(int enabled);
+void feh_scan_set_auto_expand(void);
+int feh_scan_auto_requested(void);
+int feh_scan_auto_resolved(void);
+int feh_scan_start_at_is_dir(void);
+const char *feh_scan_auto_dir(void);
 int feh_scan_pending(void);
 void feh_scan_start(void);
 int feh_scan_poll(void);

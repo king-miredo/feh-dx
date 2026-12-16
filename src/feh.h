@@ -92,10 +92,18 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define XY_IN_RECT(x, y, rx, ry, rw, rh) \
 (((x) >= (rx)) && ((y) >= (ry)) && ((x) < ((rx) + (rw))) && ((y) < ((ry) + (rh))))
 
-#define DEFAULT_FONT "NotoSans-Medium/11"
-#define DEFAULT_MENU_FONT "NotoSans-Medium/10"
-#define DEFAULT_FONT_BIG "NotoSans-Medium/12"
-#define DEFAULT_FONT_TITLE "NotoSans-Medium/14"
+/*
+ * Use absolute font paths for the bundled fonts: Imlib2 probes a bare font
+ * name relative to the current working directory before searching the font
+ * path.  When feh-dx is started from a slow network mount, those probes can
+ * block the first window for seconds (or until the directory listing has
+ * been fetched).
+ */
+#define FEH_FONT_DIR PREFIX "/share/feh-dx/fonts"
+#define DEFAULT_FONT FEH_FONT_DIR "/NotoSans-Medium.ttf/11"
+#define DEFAULT_MENU_FONT FEH_FONT_DIR "/NotoSans-Medium.ttf/10"
+#define DEFAULT_FONT_BIG FEH_FONT_DIR "/NotoSans-Medium.ttf/12"
+#define DEFAULT_FONT_TITLE FEH_FONT_DIR "/NotoSans-Medium.ttf/14"
 
 enum mode_type { MODE_NORMAL = 0, MODE_PAN, MODE_ZOOM, MODE_ROTATE, MODE_BLUR, MODE_NEXT
 };
@@ -164,6 +172,7 @@ int feh_load_image(Imlib_Image * im, feh_file * file);
 #ifdef IMLIB_IMAGE_ANIMATED
 int feh_load_image_anim(Imlib_Image * im, feh_file * file, feh_anim ** anim_out);
 void feh_anim_free(feh_anim * a);
+feh_anim *feh_anim_clone(const feh_anim * src);
 int feh_anim_step(Imlib_Image canvas, feh_anim * a, double now);
 feh_anim *feh_anim_from_meta(const char *path, int unlink_file,
 		int frame_count, int frame_delay,

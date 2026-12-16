@@ -707,7 +707,9 @@ gib_imlib_load_font(char *name)
    if ((fn = imlib_load_font(name)))
       return fn;
    weprintf("couldn't load font %s, attempting to fall back to NotoSans-Medium.", name);
-   if ((fn = imlib_load_font("NotoSans-Medium/12")))
+   /* Absolute path: Imlib2 otherwise probes the (possibly remote) working
+    * directory for a bare font name. */
+   if ((fn = imlib_load_font(PREFIX "/share/feh-dx/fonts/NotoSans-Medium.ttf/12")))
       return fn;
    weprintf("failed to even load NotoSans-Medium! Attempting to find any font.");
    return imlib_load_font("*");

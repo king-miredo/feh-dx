@@ -128,6 +128,7 @@ struct __winwidget {
 	unsigned char visible;
 	char *errstr;
 	char *status_text;	/* feh-dx: loading/scanning message */
+	unsigned char from_cache;	/* feh-dx: image came from the image cache */
 
 	/* panning, zooming, etc. */
 	unsigned char mode;

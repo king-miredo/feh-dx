@@ -36,7 +36,7 @@ typedef enum {
 
 /* Start decoding file in an isolated child process.  Returns NULL if the job
  * could not be created (e.g. out of memory or fork failure). */
-load_job *load_job_start(feh_file * file, int want_anim);
+load_job *load_job_start(feh_file * file, int want_anim, int quiet);
 load_job_state load_job_poll(load_job * job);
 
 /* Ask the child to stop.  This does not wait for it to disappear. */

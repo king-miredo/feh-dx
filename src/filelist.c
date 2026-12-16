@@ -74,6 +74,20 @@ static char scan_status[PATH_MAX] = "";
 static int scan_listing = 0;
 static time_t scan_listing_started = 0;
 
+/*
+ * Single-file arguments are expanded to their containing directory so that
+ * the viewer can navigate around the file.  Deciding whether an argument is a
+ * file or a directory needs a stat(2), which can be very slow on remote
+ * filesystems (kio-fuse, for instance, may have to fetch the directory
+ * listing first).  When the scan is deferred, leave that decision to the
+ * worker thread so the window can be mapped without waiting for the network.
+ */
+static int scan_auto_expand = 0;
+static int scan_auto_requested = 0;
+static int scan_auto_resolved = 0;
+static int scan_start_at_is_dir = 0;
+static char *scan_auto_dir = NULL;
+
 feh_file *feh_file_new(char *filename)
 {
 	feh_file *newfile;
@@ -464,6 +478,7 @@ static void *scan_thread_main(void *data)
 	for (;;) {
 		gib_list *node;
 		char *root;
+		int auto_expand;
 
 		pthread_mutex_lock(&scan_mutex);
 		if (scan_canceled || !scan_roots) {
@@ -481,9 +496,52 @@ static void *scan_thread_main(void *data)
 		node->next = NULL;
 		root = node->data;
 
+		auto_expand = scan_auto_expand;
+		scan_auto_expand = 0;
+
 		pthread_mutex_unlock(&scan_mutex);
 
 		gib_list_free(node);
+
+		if (auto_expand) {
+			struct stat st;
+
+			if (stat(root, &st) == 0 && S_ISDIR(st.st_mode)) {
+				/* The argument itself is a directory; scan it as
+				 * usual.  It cannot be used as --start-at target. */
+				pthread_mutex_lock(&scan_mutex);
+				scan_start_at_is_dir = 1;
+				scan_auto_resolved = 1;
+				pthread_mutex_unlock(&scan_mutex);
+			} else {
+				/* It is a file: scan its directory and remember
+				 * where it lived, for --reload. */
+				char *slash = strrchr(root, '/');
+				char *dir;
+
+				if (!slash) {
+					dir = estrdup(".");
+				} else if (slash == root) {
+					dir = estrdup("/");
+				} else {
+					size_t len = (size_t) (slash - root);
+
+					dir = emalloc(len + 1);
+					memcpy(dir, root, len);
+					dir[len] = '\0';
+				}
+
+				pthread_mutex_lock(&scan_mutex);
+				free(scan_auto_dir);
+				scan_auto_dir = estrdup(dir);
+				scan_auto_resolved = 1;
+				pthread_mutex_unlock(&scan_mutex);
+
+				free(root);
+				root = dir;
+			}
+		}
+
 		filelist_traverse(root, FILELIST_FIRST, file_sink_scan, NULL, 1);
 		free(root);
 	}
@@ -587,6 +645,68 @@ int feh_scan_finished(void)
 	pthread_mutex_unlock(&scan_mutex);
 
 	return finished;
+}
+
+/*
+ * The next queued root is a single-file argument which should be expanded to
+ * its containing directory.  The stat(2) needed to tell files from
+ * directories is done by the worker thread.
+ */
+void feh_scan_set_auto_expand(void)
+{
+	pthread_mutex_lock(&scan_mutex);
+	scan_auto_expand = 1;
+	scan_auto_requested = 1;
+	scan_auto_resolved = 0;
+	pthread_mutex_unlock(&scan_mutex);
+}
+
+int feh_scan_auto_requested(void)
+{
+	int ret;
+
+	pthread_mutex_lock(&scan_mutex);
+	ret = scan_auto_requested;
+	pthread_mutex_unlock(&scan_mutex);
+
+	return ret;
+}
+
+int feh_scan_auto_resolved(void)
+{
+	int ret;
+
+	pthread_mutex_lock(&scan_mutex);
+	ret = !scan_auto_requested || scan_auto_resolved;
+	pthread_mutex_unlock(&scan_mutex);
+
+	return ret;
+}
+
+int feh_scan_start_at_is_dir(void)
+{
+	int ret;
+
+	pthread_mutex_lock(&scan_mutex);
+	ret = scan_start_at_is_dir;
+	pthread_mutex_unlock(&scan_mutex);
+
+	return ret;
+}
+
+/*
+ * Directory which a deferred single-file argument was expanded to, or NULL if
+ * no such expansion happened.
+ */
+const char *feh_scan_auto_dir(void)
+{
+	const char *ret;
+
+	pthread_mutex_lock(&scan_mutex);
+	ret = scan_auto_dir;
+	pthread_mutex_unlock(&scan_mutex);
+
+	return ret;
 }
 
 feh_file *feh_scan_take_preview(void)

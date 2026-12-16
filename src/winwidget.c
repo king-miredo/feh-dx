@@ -147,7 +147,6 @@ winwidget winwidget_create_loading(void)
 	ret->h = (scr->height * 3) / 4;
 
 	winwidget_create_window(ret, ret->w, ret->h);
-	winwidget_set_status(ret, "Loading...");
 
 	return(ret);
 }
@@ -872,6 +871,12 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 		   ) {
 			if (opt.title && winwid->type != WIN_TYPE_THUMBNAIL_VIEWER) {
 				char *tmp = feh_printf(opt.title, FEH_FILE(winwid->file->data), winwid, 0);
+				if (winwid->from_cache) {
+					char *marked = emalloc(strlen(tmp) + sizeof(" [cached]"));
+					sprintf(marked, "%s [cached]", tmp);
+					free(tmp);
+					tmp = marked;
+				}
 				winwidget_rename(winwid, tmp);
 				free(tmp);
 			} else if (opt.thumb_title && winwid->type == WIN_TYPE_THUMBNAIL_VIEWER) {

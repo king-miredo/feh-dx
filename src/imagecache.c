@@ -1,0 +1,379 @@
+/* imagecache.c
+
+Copyright (C) 2024 Birte Kristina Friesel.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies of the Software and its documentation and acknowledgment shall be
+given in the documentation and software packages that this Software was
+used.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+*/
+
+/*
+ * Small LRU cache for decoded images.
+ *
+ * Loading an image from a slow filesystem (or decoding a large one) can take
+ * a long time, and the viewer is often used to flip back and forth between a
+ * few files.  Keep the decoded result around so revisiting a file is
+ * immediate.  Entries are keyed by filename only; feh-dx has an explicit
+ * reload command, and cached images are marked in the window title so a file
+ * that changed on disk does not silently show stale contents.
+ *
+ * The default budget is 128 MiB and can be changed with FEH_IMAGE_CACHE_MB
+ * (0 disables the cache).
+ */
+
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include "feh.h"
+#include "imagecache.h"
+#include "winwidget.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define DEFAULT_CACHE_MB 128
+
+typedef struct cache_entry {
+	struct cache_entry *next;
+	struct cache_entry *prev;
+	char *path;
+	Imlib_Image im;
+#ifdef IMLIB_IMAGE_ANIMATED
+	feh_anim *anim;
+#endif
+	size_t bytes;
+} cache_entry;
+
+static cache_entry *cache_head = NULL;
+static cache_entry *cache_tail = NULL;
+static size_t cache_bytes = 0;
+static size_t cache_limit = 0;
+static int cache_ready = 0;
+
+static void cache_init(void)
+{
+	long mb = DEFAULT_CACHE_MB;
+	const char *env;
+
+	if (cache_ready)
+		return;
+	cache_ready = 1;
+
+	env = getenv("FEH_IMAGE_CACHE_MB");
+	if (env && *env) {
+		char *end = NULL;
+		long parsed = strtol(env, &end, 10);
+
+		if (end && *end == '\0' && parsed >= 0)
+			mb = parsed;
+	}
+
+	cache_limit = (size_t) mb * 1024 * 1024;
+}
+
+static void cache_unlink_entry(cache_entry *entry)
+{
+	if (entry->prev)
+		entry->prev->next = entry->next;
+	else
+		cache_head = entry->next;
+	if (entry->next)
+		entry->next->prev = entry->prev;
+	else
+		cache_tail = entry->prev;
+
+	cache_bytes -= entry->bytes;
+	entry->next = NULL;
+	entry->prev = NULL;
+}
+
+static void cache_entry_free(cache_entry *entry, Imlib_Image restore)
+{
+	if (!entry)
+		return;
+
+	if (entry->im)
+		gib_imlib_free_image_and_decache(entry->im);
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (entry->anim)
+		feh_anim_free(entry->anim);
+#endif
+	free(entry->path);
+	free(entry);
+
+	if (restore)
+		imlib_context_set_image(restore);
+}
+
+static void cache_evict_to_fit(size_t wanted)
+{
+	Imlib_Image restore = imlib_context_get_image();
+
+	while (cache_tail && cache_bytes + wanted > cache_limit) {
+		cache_entry *victim = cache_tail;
+
+		cache_unlink_entry(victim);
+		cache_entry_free(victim, restore);
+	}
+}
+
+static cache_entry *cache_find(const char *path)
+{
+	cache_entry *entry;
+
+	for (entry = cache_head; entry; entry = entry->next)
+		if (!strcmp(entry->path, path))
+			return entry;
+
+	return NULL;
+}
+
+static void cache_make_head(cache_entry *entry)
+{
+	if (entry == cache_head)
+		return;
+
+	cache_unlink_entry(entry);
+	entry->prev = NULL;
+	entry->next = cache_head;
+	if (cache_head)
+		cache_head->prev = entry;
+	cache_head = entry;
+	if (!cache_tail)
+		cache_tail = entry;
+
+	cache_bytes += entry->bytes;
+}
+
+void feh_image_cache_reset(void)
+{
+	Imlib_Image restore = imlib_context_get_image();
+
+	cache_init();
+
+	while (cache_head) {
+		cache_entry *entry = cache_head;
+
+		cache_unlink_entry(entry);
+		cache_entry_free(entry, restore);
+	}
+
+	cache_bytes = 0;
+	cache_head = NULL;
+	cache_tail = NULL;
+}
+
+size_t feh_image_cache_size(void)
+{
+	cache_init();
+	return cache_bytes;
+}
+
+size_t feh_image_cache_limit(void)
+{
+	cache_init();
+	return cache_limit;
+}
+
+Imlib_Image feh_image_cache_get(const char *path
+#ifdef IMLIB_IMAGE_ANIMATED
+		, feh_anim ** anim_out
+#endif
+		)
+{
+	Imlib_Image restore;
+	Imlib_Image image;
+	cache_entry *entry;
+	char *format = NULL;
+	int alpha;
+	int width, height;
+
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (anim_out)
+		*anim_out = NULL;
+#endif
+
+	if (!path)
+		return NULL;
+
+	cache_init();
+	if (!cache_limit)
+		return NULL;
+
+	entry = cache_find(path);
+	if (!entry)
+		return NULL;
+
+	restore = imlib_context_get_image();
+
+	imlib_context_set_image(entry->im);
+	alpha = imlib_image_has_alpha();
+	if (imlib_image_format())
+		format = estrdup((char *) imlib_image_format());
+
+	image = imlib_clone_image();
+	if (image) {
+		imlib_context_set_image(image);
+		width = imlib_image_get_width();
+		height = imlib_image_get_height();
+		if (width <= 0 || height <= 0) {
+			imlib_free_image_and_decache();
+			image = NULL;
+		} else {
+			if (format)
+				imlib_image_set_format(format);
+			imlib_image_set_has_alpha(alpha);
+		}
+	}
+
+	free(format);
+
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (image && anim_out && entry->anim)
+		*anim_out = feh_anim_clone(entry->anim);
+#endif
+
+	if (restore)
+		imlib_context_set_image(restore);
+
+	if (!image)
+		return NULL;
+
+	cache_make_head(entry);
+	return image;
+}
+
+void feh_image_cache_put(const char *path, Imlib_Image image
+#ifdef IMLIB_IMAGE_ANIMATED
+		, const feh_anim * anim
+#endif
+		)
+{
+	Imlib_Image restore;
+	Imlib_Image clone;
+	cache_entry *entry;
+	size_t bytes;
+	const char *fmt;
+	char *format = NULL;
+	int width, height, alpha;
+
+	if (!path || !image)
+		return;
+
+	cache_init();
+	if (!cache_limit)
+		return;
+
+#ifdef IMLIB_IMAGE_ANIMATED
+	/* Animation frames are read back from a file; a converted temporary
+	 * file is deleted as soon as the animation is freed, so it cannot be
+	 * cached. */
+	if (anim && anim->unlink)
+		return;
+#endif
+
+	restore = imlib_context_get_image();
+
+	imlib_context_set_image(image);
+	width = imlib_image_get_width();
+	height = imlib_image_get_height();
+	alpha = imlib_image_has_alpha();
+	fmt = imlib_image_format();
+	if (fmt)
+		format = estrdup((char *) fmt);
+	bytes = (size_t) width * (size_t) height * 4;
+
+	/* Do not let a single huge image evict everything else. */
+	if (width <= 0 || height <= 0 || bytes == 0 || bytes > cache_limit / 2) {
+		free(format);
+		if (restore)
+			imlib_context_set_image(restore);
+		return;
+	}
+
+	entry = cache_find(path);
+	if (entry) {
+		cache_unlink_entry(entry);
+		cache_entry_free(entry, restore);
+	}
+
+	cache_evict_to_fit(bytes);
+
+	imlib_context_set_image(image);
+	clone = imlib_clone_image();
+	if (!clone) {
+		free(format);
+		if (restore)
+			imlib_context_set_image(restore);
+		return;
+	}
+
+	imlib_context_set_image(clone);
+	if (format)
+		imlib_image_set_format(format);
+	imlib_image_set_has_alpha(alpha);
+	free(format);
+
+	entry = calloc(1, sizeof(*entry));
+	if (!entry) {
+		gib_imlib_free_image_and_decache(clone);
+		if (restore)
+			imlib_context_set_image(restore);
+		return;
+	}
+
+	entry->path = estrdup((char *) path);
+	entry->im = clone;
+	entry->bytes = bytes;
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (anim)
+		entry->anim = feh_anim_clone(anim);
+#endif
+
+	entry->next = cache_head;
+	if (cache_head)
+		cache_head->prev = entry;
+	cache_head = entry;
+	if (!cache_tail)
+		cache_tail = entry;
+
+	cache_bytes += bytes;
+
+	if (restore)
+		imlib_context_set_image(restore);
+}
+
+void feh_image_cache_drop(const char *path)
+{
+	Imlib_Image restore;
+	cache_entry *entry;
+
+	if (!path)
+		return;
+
+	cache_init();
+	entry = cache_find(path);
+	if (!entry)
+		return;
+
+	restore = imlib_context_get_image();
+	cache_unlink_entry(entry);
+	cache_entry_free(entry, restore);
+}

@@ -929,9 +929,27 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 				&& !opt.index && !opt.thumbs
 				&& !opt.montage && !opt.output && !opt.output_dir
 				&& !has_action
-				&& (argc - optind == 1) && !path_is_url(argv[optind])) {
+				&& (argc - optind == 1) && !path_is_url(argv[optind])
+				&& !(argv[optind][0] == '-' && argv[optind][1] == '\0')) {
 			struct stat st;
-			if ((stat(argv[optind], &st) == 0) && !S_ISDIR(st.st_mode)) {
+
+			if (defer) {
+				/*
+				 * feh-dx: while scanning is deferred, do not stat(2) the
+				 * argument here.  On remote filesystems that single stat can
+				 * block for as long as the directory listing, and it happens
+				 * before any window exists.  Let the scanner decide whether
+				 * this is a file (expand to its directory) or a directory
+				 * (scan it directly).
+				 */
+				char *arg = argv[optind++];
+
+				opt.start_list_at = estrdup(arg);
+				original_file_items = gib_list_add_front(original_file_items,
+						estrdup(arg));
+				feh_scan_set_auto_expand();
+				add_file_to_filelist_recursively(arg, FILELIST_FIRST);
+			} else if ((stat(argv[optind], &st) == 0) && !S_ISDIR(st.st_mode)) {
 				char *arg = argv[optind++];
 				char *tmp = estrdup(arg);
 				char *slash = strrchr(tmp, '/');
