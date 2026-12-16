@@ -1,3 +1,35 @@
-TODO list:
+#feh-dx TODO.txt list
 
-* possible Wayland or SDL backend (not a priority right now)
+stuff I want done, whether soon or at some point
+
+---
+
+## TODO list (note to agent - don't do these without being told, but you can and should clear items off of this as you finish them):
+
+* `-z` should make an effort to randomize the first shown image (at least, if it doesn't take more than a couple hundred ms) using it on `~/Pictures` brings up the same picture every time
+* wrapping around shouldn't re-randomize the list, only switching to random mode again should (at the very least, this should be an option)
+* it should be a bit clearer when image loads are canceled (eg, if I use keyrepeat to scroll through images, I should have some idea of how far I'm moving in the list; you should 100% give suggestions - I kinda like being able to thumb through pictures)
+* we need an option to change what percentage of the screen the window is in the default window sizing mode (also, do we have an option to operate in tradtional feh style window mode?)
+* all the new stuff we've added has configurable keybinds, right (eg, you should be able to remap the fit/100% toggle to something other than spacebar in the config)
+* the filesize is currently always 0kB in the info menu, needs fixing
+* the slideshow checkboxes aren't visually updated in the menu until the mouse passes over them (eg, if I select a different slideshow speed), fix
+* lo-res cache? would let us show *something* for existing images while they load
+* preload/decode next image? could make things more responsive
+* general sanity check across the codebase at some point
+* high framerate gif playback can slow down at large zoom, fix
+
+---
+
+## Wishlist (not a priority right now; note to agent - definintely don't do these without being told):
+
+* possible Wayland or SDL backend
+* port to a different language? I am not exactly attached to C, although this would be a major undertaking
+* sit down for a refactor - both for peace of mind and for it to be easier to work on for any LLMs (or humans)
+
+---
+
+## Personal goals/notes/thoughts (you can leave these alone):
+
+* **really** sit down with an LLM to go through the codebase so I can understand the flow
+* package everything up for distribution
+* find somewhere to distribute it - I keep LLM written projects off of my main site, but these changes are just too useful overall to remain only on my machines
