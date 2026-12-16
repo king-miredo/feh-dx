@@ -860,14 +860,16 @@ void init_slideshow_mode(void)
 	if (!w->im && !w->load_job)
 		winwidget_set_status(w, "Scanning...");
 
-	feh_scan_start();
-
+	/* Start decoding the exact file argument before touching its directory.
+	 * The scan is only needed for navigation and must not delay the image. */
 	if (feh_scan_auto_requested()) {
 		start_at_preview_pending = 0;
 		slideshow_start_at_preview(w);
 	} else if (opt.start_list_at && !path_is_url(opt.start_list_at)) {
 		start_at_preview_pending = 1;
 	}
+
+	feh_scan_start();
 
 	feh_add_timer(cb_scan_poll, w, 0.05, "SCAN_POLL");
 
