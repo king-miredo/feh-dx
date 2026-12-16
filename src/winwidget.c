@@ -98,6 +98,25 @@ static winwidget winwidget_allocate(void)
 	return(ret);
 }
 
+/*
+ * feh-dx: initial viewer window size.  Percent is configurable with
+ * --window-size / FEH_WINDOW_PERCENT; the default stays at 75% of the screen.
+ */
+static void winwidget_default_window_size(int *w, int *h)
+{
+	int pct = opt.window_percent;
+
+	if (pct <= 0 || pct > 100)
+		pct = 75;
+
+	*w = (scr->width * pct) / 100;
+	*h = (scr->height * pct) / 100;
+	if (*w < 1)
+		*w = 1;
+	if (*h < 1)
+		*h = 1;
+}
+
 winwidget winwidget_create_from_image(Imlib_Image im, char type)
 {
 	winwidget ret = NULL;
@@ -120,10 +139,10 @@ winwidget winwidget_create_from_image(Imlib_Image im, char type)
 		ret->zoom = 0.01 * opt.default_zoom;
 		ret->w *= ret->zoom;
 		ret->h *= ret->zoom;
-	} else if (type != WIN_TYPE_THUMBNAIL) {
-		/* feh-dx: default initial window to 75% of screen, centered */
-		ret->w = (scr->width * 3) / 4;
-		ret->h = (scr->height * 3) / 4;
+	} else if (type != WIN_TYPE_THUMBNAIL
+			&& opt.window_size_mode == WINDOW_SIZE_SCALE) {
+		/* feh-dx: default initial window to a percentage of the screen */
+		winwidget_default_window_size(&ret->w, &ret->h);
 	}
 	winwidget_create_window(ret, ret->w, ret->h);
 	winwidget_render_image(ret, 1, 0);
@@ -143,8 +162,7 @@ winwidget winwidget_create_loading(void)
 
 	/* Same default size as a normal viewer window; the image will be fitted
 	 * once it has been decoded. */
-	ret->w = (scr->width * 3) / 4;
-	ret->h = (scr->height * 3) / 4;
+	winwidget_default_window_size(&ret->w, &ret->h);
 
 	winwidget_create_window(ret, ret->w, ret->h);
 
@@ -297,10 +315,10 @@ winwidget winwidget_create_from_file(gib_list * list, char type)
 			ret->zoom = 0.01 * opt.default_zoom;
 			ret->w *= ret->zoom;
 			ret->h *= ret->zoom;
-		} else if (type != WIN_TYPE_THUMBNAIL) {
-			/* feh-dx: default initial window to 75% of screen, centered */
-			ret->w = (scr->width * 3) / 4;
-			ret->h = (scr->height * 3) / 4;
+		} else if (type != WIN_TYPE_THUMBNAIL
+				&& opt.window_size_mode == WINDOW_SIZE_SCALE) {
+			/* feh-dx: default initial window to a percentage of the screen */
+			winwidget_default_window_size(&ret->w, &ret->h);
 		}
 		winwidget_create_window(ret, ret->w, ret->h);
 		winwidget_render_image(ret, 1, 0);
@@ -383,7 +401,7 @@ void winwidget_create_window(winwidget ret, int w, int h)
 #endif				/* HAVE_LIBXINERAMA */
 	}
 
-	/* feh-dx: center initial non-fullscreen/non-geometry windows (75% default) */
+	/* feh-dx: center initial non-fullscreen/non-geometry windows */
 	if (!ret->full_screen && !(opt.geom_flags & (XValue | YValue))) {
 		x = (scr->width - w) / 2;
 		y = (scr->height - h) / 2;
@@ -695,8 +713,11 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 			winwid->zoom = 0.01 * opt.default_zoom;
 			winwidget_resize(winwid, winwid->im_w * winwid->zoom, winwid->im_h * winwid->zoom, 0);
 			winwidget_reset_image(winwid);
-		} else if (!opt.geom_flags && !opt.zoom_mode) {
-			/* legacy: fit window to image when no explicit sizing mode */
+		} else if (!opt.geom_flags
+				&& (opt.window_size_mode == WINDOW_SIZE_FIT
+					|| !opt.zoom_mode)) {
+			/* fit the window to the image: traditional feh sizing
+			 * (also used when no explicit zoom mode is set) */
 			winwidget_resize(winwid, winwid->im_w, winwid->im_h, 0);
 			winwidget_reset_image(winwid);
 		} else {

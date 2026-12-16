@@ -783,6 +783,46 @@ feh_file *feh_scan_take_preview(void)
 	return ret;
 }
 
+/*
+ * feh-dx: with --randomize, the placeholder image shown while a slow
+ * directory is still being scanned should not always be the first entry the
+ * walk happened to find.  Take a random candidate from the preview queue.
+ */
+feh_file *feh_scan_take_preview_random(void)
+{
+	gib_list *node, *prev = NULL;
+	feh_file *ret = NULL;
+	int len = 0, idx, i;
+
+	pthread_mutex_lock(&scan_mutex);
+	for (node = scan_preview_q; node; node = node->next)
+		len++;
+	if (len > 0) {
+		idx = (int) (random() % len);
+		node = scan_preview_q;
+		for (i = 0; i < idx; i++) {
+			prev = node;
+			node = node->next;
+		}
+		if (prev)
+			prev->next = node->next;
+		else
+			scan_preview_q = node->next;
+		if (node->next)
+			node->next->prev = prev;
+		else
+			scan_preview_tail = prev;
+		ret = node->data;
+		node->data = NULL;
+		node->next = NULL;
+		node->prev = NULL;
+		gib_list_free(node);
+	}
+	pthread_mutex_unlock(&scan_mutex);
+
+	return ret;
+}
+
 int feh_scan_found_count(void)
 {
 	int ret;

@@ -538,6 +538,15 @@ void feh_menu_hide(feh_menu * m, int func_free)
 	}
 	m->visible = 0;
 	XUnmapWindow(disp, m->win);
+
+	/* feh-dx: toggle/radio state can change while the menu is hidden.
+	 * Force a repaint on the next show instead of reusing the old pixmap
+	 * (which made checkboxes look stale until the pointer moved). */
+	if (m->w > 0 && m->h > 0) {
+		m->needs_redraw = 1;
+		m->updates = imlib_update_append_rect(m->updates, 0, 0,
+				m->w, m->h);
+	}
 	if (func_free && m->func_free)
 		m->func_free(m);
 	else
@@ -660,6 +669,8 @@ static int feh_menu_item_key_event(feh_menu_item *i)
 			return EVENT_next_img;
 		case CB_SLIDE_PREV:
 			return EVENT_prev_img;
+		case CB_SORT_RANDOMIZE:
+			return EVENT_randomize;
 		default:
 			return -1;
 	}
@@ -1532,8 +1543,15 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 			break;
 		case CB_SORT_RANDOMIZE:
 			filelist = gib_list_randomize(filelist);
+			filelist_len = gib_list_length(filelist);
+			if (m->fehwin && m->fehwin->file
+					&& m->fehwin->file->data)
+				current_file = gib_list_find_by_data(filelist,
+						FEH_FILE(m->fehwin->file->data));
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
+			} else if (m->fehwin) {
+				winwidget_render_image(m->fehwin, 0, 0);
 			}
 			break;
 		case CB_FIT:
@@ -1676,7 +1694,15 @@ static feh_menu *feh_menu_func_gen_info(feh_menu * m)
 	if (!file->info)
 		feh_file_info_load(file, im);
 	if (file->info) {
-		snprintf(buffer, sizeof(buffer), "Size: %dKb", file->size / 1024);
+		/* feh-dx: file->info can be filled in from the decoded image
+		 * without a stat, leaving the size unset. */
+		if (file->size < 0 && !path_is_url(file->filename))
+			feh_file_stat(file);
+		if (file->size >= 0)
+			snprintf(buffer, sizeof(buffer), "Size: %dKb",
+					file->size / 1024);
+		else
+			snprintf(buffer, sizeof(buffer), "Size: unknown");
 		feh_menu_add_entry(mm, buffer, NULL, 0, 0, NULL);
 		snprintf(buffer, sizeof(buffer), "Dimensions: %dx%d", file->info->width, file->info->height);
 		feh_menu_add_entry(mm, buffer, NULL, 0, 0, NULL);

@@ -33,6 +33,12 @@ enum on_last_slide_action {
 	ON_LAST_SLIDE_HOLD
 };
 
+/* feh-dx: how the initial viewer window is sized */
+enum window_size_mode {
+	WINDOW_SIZE_SCALE = 0,
+	WINDOW_SIZE_FIT
+};
+
 struct __fehoptions {
 	unsigned char multiwindow;
 	unsigned char montage;
@@ -53,6 +59,8 @@ struct __fehoptions {
 	unsigned char borderless;
 	unsigned char randomize;
 	unsigned char jump_on_resort;
+	unsigned char window_size_mode;
+	int window_percent;
 	unsigned char full_screen;
 	unsigned char draw_filename;
 #ifdef HAVE_LIBEXIF
@@ -213,6 +221,8 @@ OPTION_thumb_width = 'y',
 OPTION_randomize = 'z',
 OPTION_start_at = '|',
 OPTION_thumb_title = '~',
+OPTION_window_size,
+OPTION_window_mode,
 OPTION_bg_title,
 OPTION_bg_center,
 OPTION_bg_scale,
@@ -296,6 +306,7 @@ enum key_action {
 	EVENT_prev_dir,
 	EVENT_next_dir,
 	EVENT_jump_random,
+	EVENT_randomize,
 	EVENT_quit,
 	EVENT_close,
 	EVENT_remove,

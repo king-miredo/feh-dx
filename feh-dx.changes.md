@@ -241,3 +241,32 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   visible; a custom `--title` is honoured too.  The position shows `[0 of 0]`
   until the scan completes, because the position is not known before the list
   is built.
+
+## Round 10: menu polish, random mode, window sizing
+
+- **The info menu reports the real file size.**  Files whose metadata was
+  filled in from the decoded image never went through `stat`, leaving the size
+  at `-1` and the menu at "0Kb".  The size is now looked up lazily.
+- **Checkbox and radio state is repainted.**  Activating a menu entry hides the
+  menu before applying the change, so toggles changed while the menu's pixmap
+  was unmapped and stayed visibly stale until the pointer moved.  The menu is
+  now marked for a full repaint when hidden; changing the slideshow delay or
+  the on-last-slide mode shows the new selection on the next open.
+- **No more `[0 of 0]` during the scan.**  While the `--start-at` file (or the
+  single named file) is on screen but not yet part of the filelist, the default
+  title drops the position instead of showing `[0 of 0]`.  Custom `--title`
+  templates are left alone.
+- **`-z` starts on a randomized image.**  The preview shown while the scan runs
+  used to be the first entry the directory walk found, so `feh-dx -r -z` always
+  opened the same picture.  With `--randomize`, previews wait up to 200 ms for
+  the listing; a quick scan yields a genuinely shuffled first image, and a
+  slow one falls back to a random entry already found instead of delaying
+  startup.
+- **Wrapping no longer reshuffles.**  The list is shuffled once; going from the
+  last image back to the first keeps the order.  `Ctrl+r` (and Sort List ->
+  Randomize) draws a new order explicitly and stays on the current file unless
+  `--jump-on-resort` is set.  The menu entry now shows its key hint.
+- **Configurable window size and classic window mode.**  `--window-size`
+  (1-100, default 75) and `FEH_WINDOW_PERCENT` choose the initial window size;
+  `--window-mode fit` and `FEH_WINDOW_MODE=fit` size the window to the image
+  like classic feh.  `scale` remains the default.

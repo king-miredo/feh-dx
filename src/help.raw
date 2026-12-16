@@ -14,10 +14,16 @@ OPTIONS
                            the content of those directories
      --no-recursive        Do not recursively expand directories
                            (this is the default)
- -z, --randomize           Randomize the filelist
+ -z, --randomize           Shuffle the filelist once at startup; wrap keeps the
+                           order (Ctrl+r draws a new order)
  --no-jump-on-resort       Don't jump to the first image when the filelist
                            is resorted (feh-dx default; kept for compatibility)
  -g, --geometry WxH[+X+Y]  Limit the window size to DIMENSION[+OFFSET]
+     --window-size PERCENT Size the initial window to PERCENT of the screen
+                           (1-100, default 75; also FEH_WINDOW_PERCENT)
+     --window-mode MODE    Initial window sizing: scale (default) or fit (size
+                           the window to the image, like classic feh; also
+                           FEH_WINDOW_MODE)
  -f, --filelist FILE       Load/save images from/to the FILE filelist
  -|, --start-at FILENAME   Start at FILENAME in the filelist
                            (feh-dx: default when a single local file arg is given)

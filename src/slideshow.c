@@ -35,6 +35,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 static gib_list *preview_temp_node = NULL;
 static int start_at_preview_pending = 0;
+static double scan_preview_at = 0.0;
 
 static gib_list *slideshow_resolve_start_at(gib_list * list)
 {
@@ -125,6 +126,7 @@ static char *load_last_title = NULL;
 
 static void cb_scan_complete(winwidget w);
 static void cb_load_poll(void *data);
+static void slideshow_try_preview(winwidget w);
 static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
 		feh_anim * anim, int from_cache);
 static void slideshow_handle_failure(winwidget w, gib_list * node, int reason,
@@ -417,18 +419,7 @@ static void slideshow_handle_failure(winwidget w, gib_list * node, int reason,
 		if (feh_scan_finished()) {
 			cb_scan_complete(w);
 		} else {
-			int tries = 0;
-			feh_file *first;
-
-			while (!w->load_job && tries++ < 32
-					&& (first = feh_scan_take_preview()) != NULL) {
-				gib_list *candidate =
-				    gib_list_find_by_data(filelist, first);
-
-				if (candidate)
-					slideshow_start_load(w, candidate,
-							LOAD_REASON_PREVIEW, 1, FORWARD);
-			}
+			slideshow_try_preview(w);
 			if (!w->load_job && !w->im)
 				winwidget_set_status(w, "Scanning...");
 		}
@@ -568,10 +559,15 @@ static void slideshow_try_preview(winwidget w)
 	feh_file *first;
 	int tries = 0;
 
-	while (!w->load_job && tries++ < 32
-			&& (first = feh_scan_take_preview()) != NULL) {
-		gib_list *candidate = gib_list_find_by_data(filelist, first);
+	while (!w->load_job && tries++ < 32) {
+		gib_list *candidate;
 
+		first = opt.randomize ? feh_scan_take_preview_random()
+			: feh_scan_take_preview();
+		if (!first)
+			break;
+
+		candidate = gib_list_find_by_data(filelist, first);
 		if (candidate)
 			slideshow_start_load(w, candidate, LOAD_REASON_PREVIEW, 1,
 					FORWARD);
@@ -750,8 +746,11 @@ static void cb_scan_poll(void *data)
 	}
 
 	/* Try a bounded number of preview candidates; most are valid images, but
-	 * do not block the UI for long if a directory contains many non-images. */
-	if (!w->im && !w->load_job)
+	 * do not block the UI for long if a directory contains many non-images.
+	 * With --randomize, give the scan a moment so a quick listing can supply
+	 * a genuinely random first image instead of the first entry found. */
+	if (!w->im && !w->load_job
+			&& (!opt.randomize || feh_get_time() >= scan_preview_at))
 		slideshow_try_preview(w);
 
 	if (!feh_scan_finished()) {
@@ -786,10 +785,24 @@ static void cb_scan_poll(void *data)
 				/* The image is already on screen.  Keep its name
 				 * in the title instead of replacing the whole
 				 * thing with the scan state. */
-				char *base_title = opt.title
-					? feh_printf(opt.title,
-							FEH_FILE(w->file->data), w, 0)
-					: estrdup(PACKAGE);
+				feh_file *cur = FEH_FILE(w->file->data);
+				gib_list *position = gib_list_find_by_data(filelist,
+						cur);
+				char *base_title;
+
+				/* The file is not part of the (still empty) list
+				 * during a single-file scan, so the position
+				 * would read 0 of 0.  Drop it from the default
+				 * template until the list exists. */
+				if (!position && opt.title
+						&& !strcmp(opt.title,
+							PACKAGE " [%u of %l] - %f"))
+					base_title = feh_printf(PACKAGE " - %f",
+							cur, w, 0);
+				else
+					base_title = opt.title
+						? feh_printf(opt.title, cur, w, 0)
+						: estrdup(PACKAGE);
 
 				if (listing)
 					snprintf(title, sizeof(title),
@@ -882,6 +895,11 @@ void init_slideshow_mode(void)
 	} else if (opt.start_list_at && !path_is_url(opt.start_list_at)) {
 		start_at_preview_pending = 1;
 	}
+
+	/* With --randomize, do not settle for the first scanned entry; allow a
+	 * short window for the full listing to complete.  If it does not, a
+	 * random preview is picked once this moment passes. */
+	scan_preview_at = feh_get_time() + 0.2;
 
 	feh_scan_start();
 
@@ -1546,13 +1564,9 @@ gib_list *feh_list_jump(gib_list * root, gib_list * l, int direction, int num)
 				if (opt.on_last_slide == ON_LAST_SLIDE_QUIT) {
 					exit(0);
 				}
-				if (opt.randomize) {
-					/* Randomize the filename order */
-					filelist = gib_list_randomize(filelist);
-					ret = filelist;
-				} else {
-					ret = root;
-				}
+				/* Wrap in the current order; a fresh shuffle is a
+				 * separate explicit action. */
+				ret = root;
 			}
 		} else {
 			if (ret->prev)

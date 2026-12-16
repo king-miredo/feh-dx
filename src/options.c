@@ -53,6 +53,27 @@ void init_parse_options(int argc, char **argv)
 	opt.aspect = 1;
 	opt.use_conversion_cache = 1;
 	opt.jump_on_resort = 0;        /* feh-dx: stay on same file when resorting */
+	opt.window_size_mode = WINDOW_SIZE_SCALE;
+	opt.window_percent = 75;       /* feh-dx: initial window size */
+	{
+		const char *env = getenv("FEH_WINDOW_PERCENT");
+
+		if (env) {
+			int pct = atoi(env);
+
+			if (pct > 0 && pct <= 100)
+				opt.window_percent = pct;
+			else
+				weprintf("Ignoring FEH_WINDOW_PERCENT=%s (expected 1-100)",
+						env);
+		}
+		env = getenv("FEH_WINDOW_MODE");
+		if (env && (!strcmp(env, "fit") || !strcmp(env, "image")))
+			opt.window_size_mode = WINDOW_SIZE_FIT;
+		else if (env && (strcmp(env, "scale") && strcmp(env, "percent")))
+			weprintf("Ignoring FEH_WINDOW_MODE=%s (expected fit or scale)",
+					env);
+	}
 	opt.zoom_mode = ZOOM_MODE_MAX; /* feh-dx: fit image to window by default (up/down) */
 	opt.menu_keys = 1;             /* feh-dx: show keybind hints in menus by default */
 #ifdef HAVE_INOTIFY
@@ -407,6 +428,8 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 		{"start-at"      , 1, 0, OPTION_start_at},
 		{"no-dir-expand" , 0, 0, OPTION_no_dir_expand},
 		{"thumb-title"   , 1, 0, OPTION_thumb_title},
+		{"window-size"   , 1, 0, OPTION_window_size},
+		{"window-mode"   , 1, 0, OPTION_window_mode},
 		{"bg-tile"       , 0, 0, OPTION_bg_title},
 		{"bg-center"     , 0, 0, OPTION_bg_center},
 		{"bg-scale"      , 0, 0, OPTION_bg_scale},
@@ -639,6 +662,25 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 			opt.geom_enabled = 1;
 			opt.geom_flags = XParseGeometry(optarg, &opt.geom_x,
 					&opt.geom_y, &opt.geom_w, &opt.geom_h);
+			break;
+		case OPTION_window_size: {
+			int pct = atoi(optarg);
+
+			if (pct <= 0 || pct > 100)
+				weprintf("Invalid --window-size \"%s\" (expected 1-100)",
+						optarg);
+			else
+				opt.window_percent = pct;
+			break;
+		}
+		case OPTION_window_mode:
+			if (!strcmp(optarg, "fit") || !strcmp(optarg, "image"))
+				opt.window_size_mode = WINDOW_SIZE_FIT;
+			else if (!strcmp(optarg, "scale") || !strcmp(optarg, "percent"))
+				opt.window_size_mode = WINDOW_SIZE_SCALE;
+			else
+				weprintf("Invalid --window-mode \"%s\" (expected fit or scale)",
+						optarg);
 			break;
 		case OPTION_help:
 			show_usage();

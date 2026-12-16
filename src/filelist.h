@@ -103,6 +103,8 @@ void feh_scan_release_directory(void);
 int feh_scan_poll(void);
 int feh_scan_finished(void);
 feh_file *feh_scan_take_preview(void);
+/* feh-dx: random preview candidate for --randomize on a slow scan */
+feh_file *feh_scan_take_preview_random(void);
 int feh_scan_found_count(void);
 int feh_scan_is_listing(void);
 int feh_scan_listing_elapsed(void);

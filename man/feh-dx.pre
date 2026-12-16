@@ -92,7 +92,8 @@ displays all files in the current directory.
 Compared to classic
 .Xr feh 1 ,
 .Nm
-defaults to a 75% screen-sized centered window, fits images to the window
+defaults to a centered window sized to 75% of the screen,
+fits images to the window
 .Pq preserving aspect ratio, no cropping ,
 uses scrollwheel-to-zoom mouse behavior, keeps the current file selected
 when changing sort mode, and provides menu actions to copy the current image
@@ -143,6 +144,13 @@ it again.  The cache size can be changed with the
 environment variable;
 .Qq 0
 disables it.
+The initial window size can be changed with
+.Qq FEH_WINDOW_PERCENT
+(1-100, default 75); set
+.Qq FEH_WINDOW_MODE
+to
+.Qq fit
+to size the window to the image instead.
 When an image was restored from the cache, the window title ends in
 .Qq [cached] ;
 press
@@ -563,6 +571,34 @@ Note that this option does not enforce the window size; changing it by a tiling
 WM or manually is still possible.
 However, auto-resize remains disabled.
 .
+.It Cm \-\-window\-size Ar percent
+.
+Size the initial viewer window to
+.Ar percent
+of the screen (1-100, default 75).
+Ignored when
+.Cm \-\-geometry
+or
+.Cm \-\-fullscreen
+is used.
+The
+.Qq FEH_WINDOW_PERCENT
+environment variable sets the same value.
+.
+.It Cm \-\-window\-mode Ar mode
+.
+Choose how the initial viewer window is sized.
+.Ar mode
+is either
+.Qq scale
+.Pq the default: Cm \-\-window\-size No percent of the screen ,
+or
+.Qq fit
+.Pq the window matches the image, like classic feh .
+The
+.Qq FEH_WINDOW_MODE
+environment variable sets the same value.
+.
 .It Cm \-Y , \-\-hide\-pointer
 .
 Hide the pointer
@@ -802,10 +838,17 @@ informational messages, the second only errors.
 .
 .It Cm \-z , \-\-randomize
 .
-When viewing multiple files in a slideshow, randomize the file list before
+When viewing multiple files in a slideshow, shuffle the file list before
 displaying.
-The list is re-randomized whenever the slideshow cycles (that is, transitions
-from last to first image).
+The list is shuffled once when random mode starts; wrapping from the last image
+back to the first keeps that order.
+Use
+.Qq Ctrl+r
+.Pq or Sort List \(-> Randomize
+to draw a new order.
+On a slow directory scan the first image is taken from the shuffled list as
+soon as it is available; if the scan takes longer than about 200 ms, a random
+entry found so far is shown instead of delaying startup.
 .
 .It Cm \-r , \-\-recursive
 .

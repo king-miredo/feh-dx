@@ -161,6 +161,7 @@ void init_keyevents(void) {
 	feh_set_kb("prev_dir"  , 0, XK_bracketleft, 0, 0           , 0, 0);
 	feh_set_kb("next_dir"  , 0, XK_bracketright, 0, 0          , 0, 0);
 	feh_set_kb("jump_random" ,0, XK_z         , 0, 0            , 0, 0);
+	feh_set_kb("randomize" , 4, XK_r         , 0, 0            , 0, 0);
 	feh_set_kb("quit"      , 0, XK_Escape    , 0, XK_q         , 0, 0);
 	feh_set_kb("close"     , 0, XK_x         , 0, 0            , 0, 0);
 	feh_set_kb("remove"    , 0, XK_Delete    , 0, 0            , 0, 0);
@@ -865,6 +866,22 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 			feh_thumbnail_select_next(winwid, random() % (filelist_len - 1));
 		else
 			slideshow_change_image(winwid, SLIDE_RAND, 1);
+	}
+	else if (feh_is_kp(EVENT_randomize, state, keysym, button)) {
+		/* Re-enter random mode: draw a fresh order.  Wrapping alone no
+		 * longer reshuffles, so this is the explicit way to do it. */
+		if (winwid->type == WIN_TYPE_SLIDESHOW && filelist_len > 1
+				&& winwid->file && winwid->file->data) {
+			filelist = gib_list_randomize(filelist);
+			filelist_len = gib_list_length(filelist);
+			current_file = gib_list_find_by_data(filelist,
+					FEH_FILE(winwid->file->data));
+
+			if (opt.jump_on_resort)
+				slideshow_change_image(winwid, SLIDE_FIRST, 1);
+			else
+				winwidget_render_image(winwid, 0, 0);
+		}
 	}
 	else if (feh_is_kp(EVENT_toggle_caption, state, keysym, button)) {
 		if (opt.caption_path && path_is_url(FEH_FILE(winwid->file->data)->filename)) {
