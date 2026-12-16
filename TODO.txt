@@ -35,3 +35,4 @@ stuff I want done, whether soon or at some point
 * find somewhere to distribute it - I keep LLM written projects off of my main site, but these changes are just too useful overall to remain only on my machines
 * remote animations still fetch the file again for every frame; consider keeping the loaded file with the animation state
 * during a slow directory scan the title position reads [0 of 0] until the list is complete
+* killing the viewer during a remote directory listing leaves kio-fuse reading that folder for ~20s; the next launch waits behind it (start the scan later, or only on first navigation, to avoid triggering it)
