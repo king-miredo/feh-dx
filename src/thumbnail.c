@@ -445,9 +445,19 @@ static void grid_draw_cell(winwidget w, int idx)
 				g.cell_w);
 
 	if (idx == g.selected) {
-		gib_imlib_image_fill_rectangle(w->im, cx + 2, cy + 2,
-				g.cell_w - 4, g.cell_h - 4,
-				50, 50, 255, 100);
+		Imlib_Image tint;
+		int tw_tint = g.cell_w - 4, th_tint = g.cell_h - 4;
+		tint = imlib_create_image(tw_tint, th_tint);
+		if (tint) {
+			gib_imlib_image_set_has_alpha(tint, 1);
+			gib_imlib_image_fill_rectangle(tint, 0, 0, tw_tint,
+					th_tint, 50, 50, 255, 100);
+			gib_imlib_blend_image_onto_image(w->im, tint, 1,
+					0, 0, tw_tint, th_tint,
+					cx + 2, cy + 2, tw_tint, th_tint,
+					1, 1, 0);
+			gib_imlib_free_image_and_decache(tint);
+		}
 		gib_imlib_image_draw_rectangle(w->im, cx + 1, cy + 1,
 				g.cell_w - 2, g.cell_h - 2, 255, 255, 255, 255);
 		gib_imlib_image_draw_rectangle(w->im, cx + 2, cy + 2,
