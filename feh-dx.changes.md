@@ -350,3 +350,10 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 - **Paused animation pauses the slideshow.** While the displayed animation is
   paused, the slideshow auto-advance timer does not change images.
 - **Docs:** man page and `--help` updated.
+
+## Round 15: status overlay keeps current zoom
+
+- **Zooming during the skipped message no longer restores the old view.**
+  Redrawing the image now refreshes the cached status background and keeps the
+  active status overlay visible. When the message clears, the current zoomed
+  view stays on screen.

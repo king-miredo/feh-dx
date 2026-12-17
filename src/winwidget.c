@@ -221,11 +221,11 @@ void winwidget_set_status(winwidget winwid, const char *text)
 
 	if (winwid->status_text) {
 		if (!winwid->status_pmap) {
-			/* Render the current image once, then reuse it for all
-			 * subsequent status updates.  This avoids re-scaling the image
-			 * on every progress tick. */
+			/* Render the current image once; render_image refreshes the
+			 * status cache and draws the overlay. */
 			winwidget_render_image(winwid, 0, 0);
-			winwidget_status_cache_store(winwid);
+			XFlush(disp);
+			return;
 		} else {
 			GC gc = XCreateGC(disp, winwid->win, 0, NULL);
 			if (gc != None) {
@@ -736,9 +736,8 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 	/* winwidget_setup_pixmaps(winwid) resets the winwid->had_resize flag */
 	int had_resize = winwid->had_resize || resize;
 
-	/* A cached status overlay is only valid for the current size. */
-	if (had_resize)
-		winwidget_status_cache_clear(winwid);
+	/* The cached status image is stale whenever the view is redrawn. */
+	winwidget_status_cache_clear(winwid);
 
 	winwidget_setup_pixmaps(winwid);
 
@@ -908,6 +907,13 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 		}
 	} else if ((opt.mode == MODE_ZOOM) && !antialias)
 		feh_draw_zoom(winwid);
+
+	/* Keep an active status overlay on top of the new view and refresh its
+	 * clean image cache, so clearing it does not restore an old zoom level. */
+	if (winwid->status_text) {
+		winwidget_status_cache_store(winwid);
+		feh_draw_status(winwid, winwid->status_text);
+	}
 
 	XSetWindowBackgroundPixmap(disp, winwid->win, winwid->bg_pmap);
 	XClearWindow(disp, winwid->win);
