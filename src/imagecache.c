@@ -543,6 +543,10 @@ void feh_image_cache_put(const char *path, Imlib_Image image
 	if (fmt)
 		format = estrdup((char *) fmt);
 	bytes = (size_t) width * (size_t) height * 4;
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (anim && anim->buf)
+		bytes += anim->buf->size;
+#endif
 
 	/* Keep a small preview even when the full image is too large for the
 	 * main cache or gets evicted later. */

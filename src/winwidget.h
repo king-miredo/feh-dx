@@ -74,8 +74,17 @@ enum win_type {
 };
 
 #ifdef IMLIB_IMAGE_ANIMATED
+#include <stddef.h>
+
+typedef struct __feh_anim_buf {
+	unsigned char *data;
+	size_t size;
+	int refs;
+} feh_anim_buf;
+
 struct __feh_anim {
 	char *file;
+	feh_anim_buf *buf;
 	unsigned char unlink;
 	unsigned char rendering;
 	int frame;

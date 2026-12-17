@@ -153,7 +153,9 @@ and shown as a placeholder while the full image loads.  In slideshow mode, the n
 direction is decoded in the background and placed in this cache, so advancing
 through the filelist is usually immediate.  See
 .Cm \-\-no\-preload\-next
-to disable this.
+to disable this.  For animated files, the encoded file (up to 64 MiB) is kept
+in memory with the animation state, so later frames are decoded from memory
+instead of reopening the path or fetching it from a remote share again.
 The initial window size can be changed with
 .Qq FEH_WINDOW_PERCENT
 (1-100, default 75); set

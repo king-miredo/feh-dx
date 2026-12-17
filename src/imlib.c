@@ -574,6 +574,45 @@ static void feh_anim_compose(Imlib_Image canvas, Imlib_Image raw,
 	a->prev_h = fh;
 }
 
+static void feh_anim_buf_unref(feh_anim_buf *buf)
+{
+	if (!buf)
+		return;
+	if (--buf->refs > 0)
+		return;
+	free(buf->data);
+	free(buf);
+}
+
+static void feh_anim_buf_ref(feh_anim_buf *buf)
+{
+	if (buf)
+		buf->refs++;
+}
+
+/*
+ * Give an animation a shared copy of the encoded file.  Takes ownership of
+ * data even when the animation cannot keep it.  Later frames are then decoded
+ * with imlib_load_image_frame_mem() instead of reopening the original path.
+ */
+void feh_anim_set_data(feh_anim *a, unsigned char *data, size_t size)
+{
+	feh_anim_buf *buf;
+
+	if (!a || !data || !size) {
+		free(data);
+		return;
+	}
+
+	buf = emalloc(sizeof(*buf));
+	buf->data = data;
+	buf->size = size;
+	buf->refs = 1;
+	if (a->buf)
+		feh_anim_buf_unref(a->buf);
+	a->buf = buf;
+}
+
 void feh_anim_free(feh_anim *a)
 {
 	if (!a)
@@ -581,6 +620,7 @@ void feh_anim_free(feh_anim *a)
 	if (a->unlink && a->file)
 		unlink(a->file);
 	free(a->file);
+	feh_anim_buf_unref(a->buf);
 	if (a->prev_im)
 		gib_imlib_free_image_and_decache(a->prev_im);
 	free(a);
@@ -606,6 +646,7 @@ feh_anim *feh_anim_clone(const feh_anim *src)
 	a->rendering = 0;
 	a->next_time = feh_get_time() + feh_anim_delay_sec(src->frame_delay);
 	a->prev_im = NULL;
+	feh_anim_buf_ref(a->buf);
 
 	if (src->prev_im) {
 		restore = imlib_context_get_image();
@@ -615,6 +656,7 @@ feh_anim *feh_anim_clone(const feh_anim *src)
 			imlib_context_set_image(restore);
 		if (!a->prev_im) {
 			free(a->file);
+			feh_anim_buf_unref(a->buf);
 			free(a);
 			return NULL;
 		}
@@ -715,6 +757,19 @@ feh_anim *feh_anim_from_meta(const char *path, int unlink_file,
 	return a;
 }
 
+static Imlib_Image feh_anim_load_frame(feh_anim *a, int frame)
+{
+	Imlib_Image raw;
+
+	if (a->buf && a->buf->data && a->buf->size) {
+		raw = imlib_load_image_frame_mem(a->file, frame,
+				a->buf->data, a->buf->size);
+		if (raw)
+			return raw;
+	}
+	return imlib_load_image_frame(a->file, frame);
+}
+
 int feh_anim_step(Imlib_Image canvas, feh_anim *a, double now)
 {
 	Imlib_Frame_Info finfo;
@@ -726,11 +781,11 @@ int feh_anim_step(Imlib_Image canvas, feh_anim *a, double now)
 		return 0;
 
 	next_frame = (a->frame >= a->frame_count) ? 1 : (a->frame + 1);
-	raw = imlib_load_image_frame(a->file, next_frame);
+	raw = feh_anim_load_frame(a, next_frame);
 	if (!raw && next_frame > 1) {
 		a->frame_count = a->frame;
 		next_frame = 1;
-		raw = imlib_load_image_frame(a->file, 1);
+		raw = feh_anim_load_frame(a, 1);
 	}
 	if (!raw)
 		return 0;
@@ -804,6 +859,64 @@ static Imlib_Image feh_imlib_load_memory(const char *path, int want_anim)
 	return imlib_load_image_mem(path, feh_mem_load_data, feh_mem_load_size);
 }
 
+#ifdef IMLIB_IMAGE_ANIMATED
+/*
+ * Read a local file once so animation playback can decode later frames from
+ * memory.  Mounted remote shares look like ordinary paths, so reopening them
+ * for each frame would transfer the file again every time.
+ */
+static unsigned char *feh_read_anim_file(const char *filename, size_t *size_out)
+{
+	struct stat st;
+	unsigned char *buf;
+	size_t done = 0;
+	size_t total;
+	int fd;
+
+	*size_out = 0;
+	if (!filename || path_is_url((char *) filename))
+		return NULL;
+
+	fd = open(filename, O_RDONLY);
+	if (fd < 0)
+		return NULL;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0
+			|| (long long) st.st_size > FEH_LOAD_MEM_MAX) {
+		close(fd);
+		return NULL;
+	}
+
+	total = (size_t) st.st_size;
+	buf = malloc(total);
+	if (!buf) {
+		close(fd);
+		return NULL;
+	}
+
+	while (done < total) {
+		ssize_t got = read(fd, buf + done, total - done);
+
+		if (got < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		if (got == 0)
+			break;
+		done += (size_t) got;
+	}
+	close(fd);
+
+	if (done == 0) {
+		free(buf);
+		return NULL;
+	}
+
+	*size_out = done;
+	return buf;
+}
+#endif
+
 static int feh_load_image_internal(Imlib_Image * im, feh_file * file, feh_anim ** anim_out)
 {
 	Imlib_Load_Error err = IMLIB_LOAD_ERROR_NONE;
@@ -811,7 +924,12 @@ static int feh_load_image_internal(Imlib_Image * im, feh_file * file, feh_anim *
 	enum { SRC_IMLIB, SRC_HTTP, SRC_MAGICK, SRC_DCRAW } image_source = SRC_IMLIB;
 	char *tmpname = NULL;
 	char *real_filename = NULL;
-#ifndef IMLIB_IMAGE_ANIMATED
+#ifdef IMLIB_IMAGE_ANIMATED
+	unsigned char *anim_data = NULL;
+	size_t anim_data_len = 0;
+	const void *saved_mem_data = feh_mem_load_data;
+	size_t saved_mem_size = feh_mem_load_size;
+#else
 	(void) anim_out;
 #endif
 
@@ -838,6 +956,13 @@ static int feh_load_image_internal(Imlib_Image * im, feh_file * file, feh_anim *
 			int want_anim = 0;
 #ifdef IMLIB_IMAGE_ANIMATED
 			want_anim = anim_out != NULL;
+			if (want_anim && !feh_mem_load_data) {
+				anim_data = feh_read_anim_file(file->filename,
+						&anim_data_len);
+				if (anim_data)
+					feh_load_image_set_memory(anim_data,
+							anim_data_len);
+			}
 #endif
 			*im = feh_imlib_load_memory(file->filename, want_anim);
 			if (!*im) {
@@ -930,8 +1055,15 @@ static int feh_load_image_internal(Imlib_Image * im, feh_file * file, feh_anim *
 		}
 	} else if (im) {
 #ifdef IMLIB_IMAGE_ANIMATED
-		if (!err && *im && anim_out)
+		if (!err && *im && anim_out) {
 			*anim_out = feh_anim_try_init(im, file->filename);
+			if (*anim_out && anim_data) {
+				feh_anim_set_data(*anim_out, anim_data,
+						anim_data_len);
+				anim_data = NULL;
+				anim_data_len = 0;
+			}
+		}
 #endif
 #ifdef HAVE_LIBEXIF
 		/*
@@ -944,6 +1076,14 @@ static int feh_load_image_internal(Imlib_Image * im, feh_file * file, feh_anim *
 		file->ed = exif_data_new_from_file(file->filename);
 #endif
 	}
+
+#ifdef IMLIB_IMAGE_ANIMATED
+	feh_load_image_set_memory(saved_mem_data, saved_mem_size);
+	if (anim_data) {
+		free(anim_data);
+		anim_data = NULL;
+	}
+#endif
 
 	if ((err) || (!im)) {
 		if (opt.verbose && !opt.quiet) {

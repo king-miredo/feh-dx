@@ -316,3 +316,20 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   are dropped together with their cache entry on reload.
 - **Docs:** man page updated for the grace period, skipped-name feedback and
   preview cache.  `TODO.txt` cleared of both completed items.
+
+## Round 13: animation frames decode from memory
+
+- **Remote animations no longer refetch the file for every frame.**  Animated
+  files up to 64 MiB keep their encoded bytes in the animation state, and
+  `feh_anim_step()` decodes later frames with `imlib_load_image_frame_mem()`.
+  The loader child passes the bytes to the parent through the same shared
+  memory buffer as the first frame.  Local and mounted-remote animations thus
+  avoid reopening the path for every frame; HTTP URLs still play from their
+  local temporary download.  Animations larger than the limit, or loaded
+  without an available buffer, fall back to loading frames from the path.
+- **Shared buffer in the decoded cache.**  The encoded bytes use reference
+  counting, so cache entries and the active animation share one copy.  The
+  cache size accounting includes the buffer, and very large buffers are not
+  cached if they would exceed half the cache limit.
+- **Docs:** man page updated.  `TODO.txt` cleared of the completed remote
+  animation item.

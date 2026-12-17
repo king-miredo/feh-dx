@@ -73,6 +73,7 @@ struct load_result_msg {
 	int prev_width;
 	int prev_height;
 	long long prev_bytes;
+	long long anim_data_bytes;
 	int anim_unlink;
 	char anim_file[PATH_MAX];
 	char error[160];
@@ -284,13 +285,7 @@ static int child_progress_cb(Imlib_Image im, char percent,
 }
 
 /*
- * Upper bound for decoding from a buffer.  Larger files are left to the
- * decoder so we do not hold a second full copy of them in memory.
- */
-#define LOAD_MEM_MAX (64 * 1024 * 1024)
-
-/*
- * Read the file once, reporting progress as we go.  Up to LOAD_MEM_MAX the
+ * Read the file once, reporting progress as we go.  Up to FEH_LOAD_MEM_MAX the
  * data is returned so the decoder can use it directly; that way a file on a
  * slow share is transferred once instead of once for the progress bar and
  * again for the decoder.  Larger files return NULL and are loaded from the
@@ -319,7 +314,7 @@ static unsigned char *child_read_file(const char *filename, size_t * size_out)
 	}
 
 	total = (long long) st.st_size;
-	if (total > LOAD_MEM_MAX) {
+	if (total > FEH_LOAD_MEM_MAX) {
 		close(fd);
 		return NULL;
 	}
@@ -430,10 +425,13 @@ static void child_serialize(load_job * job, Imlib_Image image
 			result->prev_bytes =
 			    (long long) result->prev_width * result->prev_height * 4;
 		}
+		if (anim->buf && anim->buf->data && anim->buf->size)
+			result->anim_data_bytes = (long long) anim->buf->size;
 	}
 #endif
 
-	total = result->canvas_bytes + result->prev_bytes;
+	total = result->canvas_bytes + result->prev_bytes
+		+ result->anim_data_bytes;
 	if (total <= 0)
 		child_fail(job->res_fd, result, 2, "empty image");
 
@@ -459,6 +457,12 @@ static void child_serialize(load_job * job, Imlib_Image image
 			child_fail(job->res_fd, result, 2, "frame data unavailable");
 		memcpy(mapped + result->canvas_bytes, pixels,
 				(size_t) result->prev_bytes);
+	}
+	if (result->anim_data_bytes > 0 && anim && anim->buf
+			&& anim->buf->data) {
+		memcpy(mapped + result->canvas_bytes + result->prev_bytes,
+				anim->buf->data,
+				(size_t) result->anim_data_bytes);
 	}
 #endif
 
@@ -536,6 +540,16 @@ static void child_main(load_job * job)
 		memset(&job->result, 0, sizeof(job->result));
 		child_fail(job->res_fd, &job->result, 1, "could not load image");
 	}
+
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (anim && file_data) {
+		feh_anim_set_data(anim, file_data, file_data_len);
+		file_data = NULL;
+		file_data_len = 0;
+	}
+#endif
+	free(file_data);
+	feh_load_image_set_memory(NULL, 0);
 
 	child_serialize(job, image
 #ifdef IMLIB_IMAGE_ANIMATED
@@ -793,6 +807,7 @@ static int job_build_images(load_job * job)
 	Imlib_Image image;
 #ifdef IMLIB_IMAGE_ANIMATED
 	Imlib_Image prev = NULL;
+	unsigned char *anim_data = NULL;
 #endif
 
 	if (job->built)
@@ -808,7 +823,11 @@ static int job_build_images(load_job * job)
 		return 0;
 
 	result = &job->result;
-	total = (size_t) result->canvas_bytes + (size_t) result->prev_bytes;
+	if (result->canvas_bytes < 0 || result->prev_bytes < 0
+			|| result->anim_data_bytes < 0)
+		return 0;
+	total = (size_t) result->canvas_bytes + (size_t) result->prev_bytes
+		+ (size_t) result->anim_data_bytes;
 	if (total == 0)
 		return 0;
 
@@ -854,6 +873,17 @@ static int job_build_images(load_job * job)
 				result->prev_w,
 				result->prev_h,
 				prev);
+		if (job->anim && result->anim_data_bytes > 0) {
+			anim_data = malloc((size_t) result->anim_data_bytes);
+			if (anim_data) {
+				memcpy(anim_data,
+					mapped + result->canvas_bytes
+						+ result->prev_bytes,
+					(size_t) result->anim_data_bytes);
+				feh_anim_set_data(job->anim, anim_data,
+						(size_t) result->anim_data_bytes);
+			}
+		}
 		if (!job->anim && prev) {
 			imlib_context_set_image(prev);
 			imlib_free_image();
