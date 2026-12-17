@@ -219,8 +219,10 @@ void init_keyevents(void) {
 	feh_set_kb("prev_frame" , 0, XK_comma, 0, 0, 0, 0);
 	feh_set_kb("next_frame" , 0, XK_period, 0, 0, 0, 0);
 	feh_set_kb("toggle_animation" , 0, XK_slash, 0, 0, 0, 0);
-	feh_set_kb("copy_image" , 0, 0, 0, 0, 0, 0);
-	feh_set_kb("copy_path" , 0, 0, 0, 0, 0, 0);
+	/* feh-dx: Ctrl+c copies the image; Ctrl+Shift+c reports keysym XK_C and
+	 * Shift is stripped for printable keys, so bind it as XK_C + Shift. */
+	feh_set_kb("copy_image" , 4, XK_c, 0, 0, 0, 0);
+	feh_set_kb("copy_path" , 4, XK_C, 0, 0, 0, 0);
 
 	home = getenv("HOME");
 	confhome = getenv("XDG_CONFIG_HOME");

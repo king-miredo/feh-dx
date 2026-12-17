@@ -400,3 +400,11 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 - **Freeze Window Size menu matches key `g`.** The checkbox checks only
   width/height flags, toggling keeps X/Y position flags, and the window is
   re-rendered after the change.
+
+## Round 18: clipboard keys, --thumbnails note
+
+- **Default clipboard keybinds.** `Ctrl+c` copies the image, `Ctrl+Shift+c`
+  copies the image path. Man page and `help.raw` updated.
+- **`TODO.txt`:** noted that `--thumbnails` on recursive folders tries to build
+  one huge contact sheet and fails on known imlib2 image size limits; it needs
+  a paged or virtual layout.

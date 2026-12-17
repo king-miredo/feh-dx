@@ -1905,7 +1905,7 @@ It is saved in the directory specified by
 .Cm \-\-output\-dir ,
 if set, and in the current working directory otherwise.
 .
-.It unbound Bq copy_image
+.It Ao Ctrl+c Ac Bq copy_image
 .
 Copy the current image to the clipboard.
 Requires
@@ -1913,7 +1913,7 @@ Requires
 or
 .Cm xclip .
 .
-.It unbound Bq copy_path
+.It Ao Ctrl+Shift+c Ac Bq copy_path
 .
 Copy the current image path to the clipboard.
 Requires

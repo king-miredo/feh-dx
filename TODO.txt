@@ -32,3 +32,4 @@ stuff I want done, whether soon or at some point
 ## Stuff the agent put here:
 
 * killing the viewer during a remote directory listing leaves kio-fuse reading that folder for ~20s; the next launch waits behind it (start the scan later, or only on first navigation, to avoid triggering it)
+* `--thumbnails` is not useful on recursive folders: it tries to build one huge contact sheet (eg, 800x74800) and fails on known imlib2 size limits; rework it (eg, paged or virtual scrolling, or a grid of thumbnails) so `feh-dx --thumbnails -r` works
