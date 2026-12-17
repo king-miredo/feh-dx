@@ -357,3 +357,5 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   Redrawing the image now refreshes the cached status background and keeps the
   active status overlay visible. When the message clears, the current zoomed
   view stays on screen.
+- **Status messages moved to the top-left corner.** Loading, skipped and other
+  status messages no longer appear in the center of the window.

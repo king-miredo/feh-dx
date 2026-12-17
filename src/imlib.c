@@ -1860,11 +1860,12 @@ void feh_draw_status(winwidget w, char *text)
 	gib_imlib_text_draw(im, fn, NULL, 2, 2, text, IMLIB_TEXT_TO_RIGHT, 0, 0, 0, 255);
 	gib_imlib_text_draw(im, fn, NULL, 1, 1, text, IMLIB_TEXT_TO_RIGHT, 255, 255, 255, 255);
 
-	x = (w->w - tw) / 2;
-	y = (w->h - th) / 2;
-	if (x < 0)
+	/* feh-dx: show status messages in the top-left corner. */
+	x = 8;
+	y = 8;
+	if (x + tw > w->w)
 		x = 0;
-	if (y < 0)
+	if (y + th > w->h)
 		y = 0;
 
 	gib_imlib_render_image_on_drawable(w->bg_pmap, im, x, y, 1, 1, 0);
