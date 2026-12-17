@@ -490,6 +490,10 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   `--thumb-redraw` is accepted but ignored by the grid. `--start-at` still
   applies. The grid does not auto-refresh on file changes; the viewer keeps
   inotify reload.
+- **Live-test fixes.** Start the background scanner when the grid opens from a
+  pending scan, so startup does not stick on `Scanning...`. Draw the selection
+  tint through an alpha image so it blends over the thumbnail and label instead
+  of replacing the cell.
 - **Docs and TODO.** Updated `help.raw`, man page, and audit notes. Cleared the
   recursive `--thumbnails` item from `TODO.txt`.
 
