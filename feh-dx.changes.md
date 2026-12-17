@@ -359,3 +359,21 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   view stays on screen.
 - **Status messages moved to the top-left corner.** Loading, skipped and other
   status messages no longer appear in the center of the window.
+
+## Round 16: audit batch 1 (keys, buttons, options docs)
+
+- **Clipboard actions are bindable.** Added key actions `copy_image` and
+  `copy_path` (unbound by default). Menu key hints now use them. Both run the
+  same clipboard code as the menu entries.
+- **`--jump-on-resort` added.** Restores jumping to the first image after a
+  resort; `--no-jump-on-resort` remains the default.
+- **Docs aligned with code.**
+  - `src/help.raw`: fixed default keys (Enter = next image, Space = fit/100%
+    toggle, `=`/`-` zoom, Up/Down rotation, Page Up/Down direction, animation
+    keys, scrolling keys), listed unbound actions, added `--jump-on-resort`,
+    `--menu-keys`/`--no-menu-keys`, and corrected `--zoom` wording.
+  - `man/feh-dx.pre`: corrected rotation symbols, Page Up/Down directions,
+    mousewheel labels, reload key headings (unbound), removed duplicate
+    `zoom_in`/`zoom_out` button lines, added `randomize` (`Ctrl+r`), copy
+    actions, `--jump-on-resort`, and updated `--zoom` text.
+- **Audit plan:** added `feh-dx.audit.md` to record agreed findings and fixes.

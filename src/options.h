@@ -246,6 +246,7 @@ OPTION_action6,
 OPTION_action7,
 OPTION_action8,
 OPTION_action9,
+OPTION_jump_on_resort,
 OPTION_no_jump_on_resort,
 OPTION_edit,
 OPTION_draw_exif,
@@ -364,6 +365,8 @@ enum key_action {
 	EVENT_prev_frame,
 	EVENT_next_frame,
 	EVENT_toggle_animation,
+	EVENT_copy_image,
+	EVENT_copy_path,
 	EVENT_LIST_END
 };
 

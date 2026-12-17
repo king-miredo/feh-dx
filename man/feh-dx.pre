@@ -770,9 +770,20 @@ Use it if you rely on frequently changing files loaded via one of these
 sources.
 Note that it will impair performance.
 .
+.It Cm \-\-jump\-on\-resort
+.
+Jump to the first image after resorting the filelist.
+This is the original
+.Nm
+behavior.
+By default,
+.Nm
+stays on the current image when the filelist is resorted.
+.
 .It Cm \-\-no\-jump\-on\-resort
 .
 Don't jump to the first image after resorting the filelist.
+This is the default.
 .
 .It Cm \-N , \-\-no\-menus
 .
@@ -1165,12 +1176,15 @@ to determine how Xinerama monitor IDs map to screens/monitors in your setup.
 .It Cm \-\-zoom Ar percent | Cm max | Cm fill
 .
 Zoom images by
-.Ar percent
-when in full screen mode or when window geometry is fixed.
-When combined with
-.Cm \-\-auto\-zoom ,
-zooming will be limited to the specified
 .Ar percent .
+In a normal window,
+this sets the initial zoom and sizes the window to the scaled image.
+In fullscreen or fixed geometry mode,
+it sets the zoom level.
+When combined with
+.Cm \-\-auto\-zoom
+.Pq on by default in feh-dx ,
+zooming is limited so the image still fits the window.
 Specifying
 .Cm max
 is like setting
@@ -1862,6 +1876,13 @@ Quit
 Reload current image.
 Useful for webcams
 .
+.It Ao Ctrl+r Ac Bq randomize
+.
+Draw a new random order for the filelist.
+Stays on the current image unless
+.Cm \-\-jump\-on\-resort
+is set.
+.
 .It s Bq save_image
 .
 Save the current image as
@@ -1869,6 +1890,23 @@ Save the current image as
 It is saved in the directory specified by
 .Cm \-\-output\-dir ,
 if set, and in the current working directory otherwise.
+.
+.It unbound Bq copy_image
+.
+Copy the current image to the clipboard.
+Requires
+.Cm wl\-copy
+or
+.Cm xclip .
+.
+.It unbound Bq copy_path
+.
+Copy the current image path to the clipboard.
+Requires
+.Cm wl\-copy ,
+.Cm xclip ,
+or
+.Cm xsel .
 .
 .It w Bq size_to_image
 .
@@ -1895,11 +1933,11 @@ a directory name in the current filelist.
 Use --sort dirname if you would like to ensure that all images in a directory
 are grouped together.
 .
-.It Ao Up Ac , < Bq orient_1
+.It Ao Up Ac , > Bq orient_1
 .
 Rotate the image 90 degrees clockwise (on screen).
 .
-.It Ao Down Ac , > Bq orient_3
+.It Ao Down Ac , < Bq orient_3
 .
 Rotate the image 90 degrees counterclockwise (on screen).
 .
@@ -1959,20 +1997,20 @@ Show first image
 .
 Show last image
 .
-.It Ao page up Ac Bq jump_fwd
-.
-Go forward ~5% of the filelist
-.
-.It Ao page down Ac Bq jump_back
+.It Ao page up Ac Bq jump_back
 .
 Go backward ~5% of the filelist
 .
-.It + Bq reload_plus
+.It Ao page down Ac Bq jump_fwd
+.
+Go forward ~5% of the filelist
+.
+.It unbound Bq reload_plus
 .
 Increase reload delay by 1 second (unbound by default in
 .Nm ; configurable via keys config)
 .
-.It \- Bq reload_minus
+.It unbound Bq reload_minus
 .
 Decrease reload delay by 1 second (unbound by default in
 .Nm ; configurable via keys config)
@@ -2177,11 +2215,11 @@ Zoom the current image
 .
 Toggle menu
 .
-.It 4 Ao mousewheel down Ac Bq zoom_in
+.It 4 Ao mousewheel up Ac Bq zoom_in
 .
 Zoom in
 .
-.It 5 Ao mousewheel up Ac Bq zoom_out
+.It 5 Ao mousewheel down Ac Bq zoom_out
 .
 Zoom out
 .
@@ -2200,14 +2238,6 @@ Blur current image
 .It Ctrl+2 Bq rotate
 .
 Rotate current image
-.
-.It unbound Bq zoom_in
-.
-Zoom in
-.
-.It unbound Bq zoom_out
-.
-Zoom out
 .
 .
 .El

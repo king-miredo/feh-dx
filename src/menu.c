@@ -627,8 +627,9 @@ static int feh_menu_item_key_event(feh_menu_item *i)
 		case CB_SAVE_FILELIST:
 			return EVENT_save_filelist;
 		case CB_COPY_IMAGE:
+			return EVENT_copy_image;
 		case CB_COPY_PATH:
-			return -1;
+			return EVENT_copy_path;
 		case CB_CLOSE:
 			return EVENT_close;
 		case CB_EXIT:

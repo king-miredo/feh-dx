@@ -452,6 +452,7 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 		{"action9"       , 1, 0, OPTION_action9},
 		{"bg-fill"       , 0, 0, OPTION_bg_fill},
 		{"bg-max"        , 0, 0, OPTION_bg_max},
+		{"jump-on-resort", 0, 0, OPTION_jump_on_resort},
 		{"no-jump-on-resort", 0, 0, OPTION_no_jump_on_resort},
 		{"edit"          , 0, 0, OPTION_edit},
 #ifdef HAVE_LIBEXIF
@@ -826,6 +827,9 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 			break;
 		case OPTION_bg_max:
 			opt.bgmode = BG_MODE_MAX;
+			break;
+		case OPTION_jump_on_resort:
+			opt.jump_on_resort = 1;
 			break;
 		case OPTION_no_jump_on_resort:
 			opt.jump_on_resort = 0;

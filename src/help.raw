@@ -16,8 +16,10 @@ OPTIONS
                            (this is the default)
  -z, --randomize           Shuffle the filelist once at startup; wrap keeps the
                            order (Ctrl+r draws a new order)
- --no-jump-on-resort       Don't jump to the first image when the filelist
-                           is resorted (feh-dx default; kept for compatibility)
+     --jump-on-resort      Jump to the first image when the filelist is
+                           resorted
+     --no-jump-on-resort   Stay on the current image when the filelist is
+                           resorted (default; kept for compatibility)
  -g, --geometry WxH[+X+Y]  Limit the window size to DIMENSION[+OFFSET]
      --window-size PERCENT Size the initial window to PERCENT of the screen
                            (1-100, default 75; also FEH_WINDOW_PERCENT)
@@ -37,10 +39,11 @@ OPTIONS
  -F, --fullscreen          Make the window full screen
  -Z, --auto-zoom           Zoom picture to screen size in fullscreen/geom mode
                            (feh-dx: fit-to-window zoom is on by default)
-     --zoom PERCENT        Zooms images by a PERCENT, when in full screen
-                           mode or when window geometry is fixed. If combined
-                           with --auto-zoom, zooming will be limited to the
-                           the size. Also support \"max\" and \"fill\"
+     --zoom PERCENT        Zoom images by a PERCENT. In a normal window the
+                           window is sized to the scaled image; in fullscreen
+                           or fixed geometry mode it sets the zoom level.
+                           Combined with --auto-zoom, zooming is limited to
+                           fit the window. Also supports \"max\" and \"fill\"
      --zoom-step PERCENT   Zoom images in and out by PERCENT (default: 25)
                            when using the zoom keys / buttons
      --keep-zoom-vp        Keep viewport zoom and settings while changing images
@@ -107,6 +110,8 @@ OPTIONS
                            (feh-dx default checks: #111111/#444444)
      --xinerama-index I    Assumee that I is the active xinerama screen
  -N, --no-menus            Don't load or show any menus.
+     --menu-keys           Show key bindings in menus (default)
+     --no-menu-keys        Hide key bindings in menus
      --no-xinerama         Disable Xinerama support
      --no-screen-clip      Do not limit window size to screen size
  -Y, --hide-pointer        Hide the pointer
@@ -176,19 +181,17 @@ DEFAULT KEYS
  e                       Toggle exif tag display (if compiled with exif=1)
  f                       Toggle fullscreen
  g                       Toggle fixed geometry mode
- h                       pause/continue slideshow
- ,                       previous frame of an animation (pauses playback)
- .                       next frame of an animation (pauses playback)
- /                       pause/continue animation playback
+ h                       Pause/continue slideshow
  i                       Toggle --info display
  k                       Toggle zoom/viewport freeze when switching images
  L                       Save current filelist to unique filename
  m                       Show/hide menu
- n, <SPACE>, <RIGHT>     Go to next image
+ n, <RIGHT>, <RETURN>    Go to next image
  o                       Toggle pointer visibility
  p, <BACKSPACE>, <LEFT>  Go to previous image
  q, <ESCAPE>             Quit
  r                       Reload image
+ Ctrl+r                  Shuffle the filelist into a new random order
  R                       Render/anti-alias image
  s                       Save current image to unique filename
  w                       Resize window to current image dimensions
@@ -196,29 +199,40 @@ DEFAULT KEYS
  z                       Jump to a random position in the current filelist
  Z                       Toggle auto-zoom
  [, ]                    Jump to previous/next directory
- <, >                    Rotate 90 degrees right/left
+ Up, >                   Rotate 90 degrees clockwise (on screen)
+ Down, <                 Rotate 90 degrees counterclockwise (on screen)
  _                       Vertical flip
  |                       Horizontal flip
- 0, <ENTER>              Run action specified by --action option
+ 0, <KEYPAD 0>           Run action specified by --action option
  1-9                     Run action 1-9 specified by --action[1-9] options
  <HOME>                  Go to first slide
  <END>                   Go to last slide
- <PAGEUP>                Go forward 5% of the filelist
- <PAGEDOWN>              Go backward 5% of the filelist
- +                       Increase reload delay by 1 second
- -                       Decrease reload delay by 1 second
+ <PAGEUP>                Go backward ~5% of the filelist
+ <PAGEDOWN>              Go forward ~5% of the filelist
  <DELETE>                Remove the currently viewed file from the filelist
  <CTRL+DELETE>           Like <DELETE>, but also removes the file from the
                          filesystem. Caution: Does not ask for confirmation
- <KEYPAD LEFT>           Move the image to the left
- <KEYPAD RIGHT>          Move the image to the right
- <KEYPAD UP>             Move the image up
- <KEYPAD DOWN>           Move the image down
- <KEYPAD BEGIN>          Antialias the image
- <KEYPAD +>, <UP>        Zoom in
- <KEYPAD ->, <DOWN>      Zoom out
- <KEYPAD *>              Zoom to 100%
- <KEYPAD />              Zoom to fit the window
+ =, +, <KEYPAD +>        Zoom in
+ -, <KEYPAD ->           Zoom out
+ *, <KEYPAD *>           Zoom to 100%
+ <SPACE>, <KEYPAD />     Toggle fit-to-window / 100% zoom
+ !                       Zoom to fill the window
+ ,                       Previous frame of an animation (pauses playback)
+ .                       Next frame of an animation (pauses playback)
+ /                       Pause/continue animation playback
+ <CTRL+LEFT>, <KEYPAD LEFT>     Scroll left
+ <CTRL+RIGHT>, <KEYPAD RIGHT>   Scroll right
+ <CTRL+UP>, <KEYPAD UP>         Scroll up
+ <CTRL+DOWN>, <KEYPAD DOWN>     Scroll down
+ <ALT+LEFT>              Scroll left by one page
+ <ALT+RIGHT>             Scroll right by one page
+ <ALT+UP>                Scroll up by one page
+ <ALT+DOWN>              Scroll down by one page
+ <KEYPAD BEGIN>          Anti-alias the image
+ reload_plus             Increase reload delay by 1 second (unbound by default)
+ reload_minus            Decrease reload delay by 1 second (unbound by default)
+ copy_image              Copy image to clipboard (unbound by default)
+ copy_path               Copy image path to clipboard (unbound by default)
 
 This program is free software, see the file COPYING for licensing info.
 Copyright Tom Gilbert (and various contributors) 1999-2003.
