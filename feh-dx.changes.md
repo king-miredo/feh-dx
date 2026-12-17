@@ -377,3 +377,26 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
     `zoom_in`/`zoom_out` button lines, added `randomize` (`Ctrl+r`), copy
     actions, `--jump-on-resort`, and updated `--zoom` text.
 - **Audit plan:** added `feh-dx.audit.md` to record agreed findings and fixes.
+
+## Round 17: audit batch 2 (menus, options, window sizing/zoom)
+
+- **Auto-Zoom off no longer resizes the window.** Window-to-image sizing now
+  only happens with `--window-mode fit`. With scale mode and Auto-Zoom off,
+  the image is shown at 100% (or the `--zoom` percent) in the current window.
+- **File > Reset keeps window size.** Reset still restores image dimensions
+  after rotation, but no longer calls `winwidget_resize` directly.
+- **Correct edit/view labels.** Single-window and thumbnail-viewer menus now
+  say "Change View" unless `--edit` is used.
+- **Thumbnail overview actions use the selected thumbnail.** Copy Image, Copy
+  Image Path, Save Image, and Background now act on the selected image file
+  instead of the thumbnail sheet. The `copy_image` / `copy_path` key actions
+  use the same code.
+- **`--scale-down` is shrink-only.** Large images shrink to fit the window;
+  small images stay at 100% even with fit-to-window zoom. Docs and help
+  updated.
+- **Window sizing fixes.** Default window sizing uses the active Xinerama
+  screen size. Docs/help now list the options ignored by `--window-size`, the
+  loading-window resize note, and the `percent`/`image` mode aliases.
+- **Freeze Window Size menu matches key `g`.** The checkbox checks only
+  width/height flags, toggling keeps X/Y position flags, and the window is
+  re-rendered after the change.

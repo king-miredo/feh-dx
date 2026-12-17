@@ -593,12 +593,19 @@ However, auto-resize remains disabled.
 .
 Size the initial viewer window to
 .Ar percent
-of the screen (1-100, default 75).
+of the active screen (1-100, default 75).
 Ignored when
-.Cm \-\-geometry
+.Cm \-\-geometry ,
+.Cm \-\-fullscreen ,
+.Cm \-\-zoom Ar percent ,
 or
-.Cm \-\-fullscreen
+.Cm \-\-window\-mode Ar fit
 is used.
+With
+.Cm \-\-window\-mode Ar fit
+or
+.Cm \-\-zoom Ar percent ,
+the loading window initially uses this size and resizes when the image is decoded.
 The
 .Qq FEH_WINDOW_PERCENT
 environment variable sets the same value.
@@ -613,6 +620,11 @@ is either
 or
 .Qq fit
 .Pq the window matches the image, like classic feh .
+The aliases
+.Qq percent
+and
+.Qq image
+are also accepted.
 The
 .Qq FEH_WINDOW_MODE
 environment variable sets the same value.
@@ -933,8 +945,10 @@ E.g. to sort in reverse width order, use
 .
 .It Cm \-. , \-\-scale\-down
 .
-Scale images to fit window geometry (defaults to screen size when no geometry
-was specified).
+Scale down images that are larger than the window geometry (defaults to screen
+size when no geometry was specified).
+Images that fit are shown at 100% and are not enlarged, even with
+fit-to-window zoom.
 Note that the window geometry is not updated when changing images at the moment.
 This option is recommended for tiling window managers.
 .

@@ -232,6 +232,8 @@ void feh_edit_inplace(winwidget w, int orientation);
 void feh_edit_inplace_lossless(winwidget w, int orientation);
 int feh_clipboard_set_text(const char *text);
 int feh_clipboard_set_image(Imlib_Image im);
+int feh_clipboard_copy_image(winwidget winwid);
+int feh_clipboard_copy_path(winwidget winwid);
 gib_list *feh_wrap_string(char *text, int wrap_width, Imlib_Font fn, gib_style * style);
 char *build_caption_filename(feh_file * file, short create_dir);
 gib_list *feh_list_jump(gib_list * root, gib_list * l, int direction, int num);

@@ -105,12 +105,25 @@ static winwidget winwidget_allocate(void)
 static void winwidget_default_window_size(int *w, int *h)
 {
 	int pct = opt.window_percent;
+	int screen_w = scr->width;
+	int screen_h = scr->height;
 
 	if (pct <= 0 || pct > 100)
 		pct = 75;
 
-	*w = (scr->width * pct) / 100;
-	*h = (scr->height * pct) / 100;
+#ifdef HAVE_LIBXINERAMA
+	if (opt.xinerama && xinerama_screens && num_xinerama_screens > 0) {
+		int screen = xinerama_screen;
+
+		if (screen < 0 || screen >= num_xinerama_screens)
+			screen = 0;
+		screen_w = xinerama_screens[screen].width;
+		screen_h = xinerama_screens[screen].height;
+	}
+#endif
+
+	*w = (screen_w * pct) / 100;
+	*h = (screen_h * pct) / 100;
 	if (*w < 1)
 		*w = 1;
 	if (*h < 1)
@@ -714,10 +727,8 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 			winwidget_resize(winwid, winwid->im_w * winwid->zoom, winwid->im_h * winwid->zoom, 0);
 			winwidget_reset_image(winwid);
 		} else if (!opt.geom_flags
-				&& (opt.window_size_mode == WINDOW_SIZE_FIT
-					|| !opt.zoom_mode)) {
-			/* fit the window to the image: traditional feh sizing
-			 * (also used when no explicit zoom mode is set) */
+				&& opt.window_size_mode == WINDOW_SIZE_FIT) {
+			/* fit the window to the image: classic feh sizing */
 			winwidget_resize(winwid, winwid->im_w, winwid->im_h, 0);
 			winwidget_reset_image(winwid);
 		} else {
@@ -743,7 +754,13 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 
 	if (had_resize && !opt.keep_zoom_vp && (winwid->type != WIN_TYPE_THUMBNAIL)) {
 		double required_zoom = 1.0;
+		double fit_zoom = 1.0;
 		feh_calc_needed_zoom(&required_zoom, winwid->im_w, winwid->im_h, winwid->w, winwid->h);
+
+		/* --scale-down only shrinks images larger than the window. */
+		fit_zoom = required_zoom;
+		if (opt.scale_down && fit_zoom > 1.0)
+			fit_zoom = 1.0;
 
 		winwid->zoom = opt.default_zoom ? (0.01 * opt.default_zoom) : 1.0;
 
@@ -752,7 +769,7 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 			winwid->zoom = required_zoom;
 		else if (opt.zoom_mode && !opt.default_zoom)
 			/* feh-dx: fit whole image to window (up/down) by default; FILL mode crops via calc */
-			winwid->zoom = required_zoom;
+			winwid->zoom = fit_zoom;
 		else if (opt.zoom_mode && opt.default_zoom && required_zoom < winwid->zoom)
 			winwid->zoom = required_zoom;
 

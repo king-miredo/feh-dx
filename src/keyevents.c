@@ -951,15 +951,12 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		winwidget_size_to_image(winwid);
 	}
 	else if (feh_is_kp(EVENT_copy_image, state, keysym, button)) {
-		if (winwid->im && !feh_clipboard_set_image(winwid->im))
+		if (!feh_clipboard_copy_image(winwid))
 			weprintf("Failed to copy image to clipboard (need wl-copy or xclip)");
 	}
 	else if (feh_is_kp(EVENT_copy_path, state, keysym, button)) {
-		if (winwid->file && winwid->file->data) {
-			char *p = FEH_FILE(winwid->file->data)->filename;
-			if (!feh_clipboard_set_text(p))
-				weprintf("Failed to copy image path to clipboard (need wl-copy, xclip, or xsel)");
-		}
+		if (!feh_clipboard_copy_path(winwid))
+			weprintf("Failed to copy image path to clipboard (need wl-copy, xclip, or xsel)");
 	}
 	else if (!opt.no_menus && feh_is_kp(EVENT_toggle_menu, state, keysym, button)) {
 		winwidget_show_menu(winwid);

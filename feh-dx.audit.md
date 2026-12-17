@@ -28,6 +28,18 @@ user, then recorded here with its decision and fix status.
   window sizing/zoom batch.
 - `help.raw` is compiled into `--help` output (`Makefile` rule `help.inc`).
 
+## Batch 2: menus, option defaults, window sizing/zoom
+
+| # | Finding | Decision | Status |
+|---|---------|----------|--------|
+| 1 | Auto-Zoom off treated scale mode as fit mode and resized the window to the image | Only `--window-mode fit` resizes the window to the image | Fixed |
+| 2 | File > Reset resized the window only after rotation | Update dimensions and render; do not resize directly | Fixed |
+| 3 | Single-window and thumbnail-viewer menus always said "Edit in Place" | Use "Change View" unless `--edit` is set | Fixed |
+| 4 | Thumbnail overview copy, save, and background actions used the thumbnail sheet | Act on the selected thumbnail's file | Fixed |
+| 5 | `--scale-down` did nothing with default fit-to-window zoom | Make it shrink-only: large images shrink to fit, small images stay at 100% | Fixed |
+| 6 | Window sizing docs and Xinerama sizing | Document option interactions and `percent`/`image` aliases; use the active Xinerama screen size | Fixed |
+| 7 | Freeze Window Size menu differed from key `g` | Use width/height flags only, keep position flags, and re-render | Fixed |
+
 ## Next review areas
 
 - Menu actions and labels (beyond key hints).

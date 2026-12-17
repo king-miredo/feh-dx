@@ -28,6 +28,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "filelist.h"
 #include "imagecache.h"
 #include "load_job.h"
+#include "thumbnail.h"
 #include "timers.h"
 #include "winwidget.h"
 #include "options.h"
@@ -2138,12 +2139,28 @@ void slideshow_save_image(winwidget win)
 	char *tmpname;
 	Imlib_Load_Error err;
 	char *base_dir = "";
+	feh_file *target = NULL;
+	Imlib_Image save_im = win->im;
+	int loaded = 0;
+
+	if (win->type == WIN_TYPE_THUMBNAIL) {
+		/* feh-dx: save the selected thumbnail's image, not the thumbnail sheet. */
+		target = feh_thumbnail_get_selected_file();
+		if (!target)
+			return;
+		if (!feh_load_image(&save_im, target) || !save_im)
+			return;
+		loaded = 1;
+	} else if (win->file) {
+		target = FEH_FILE(win->file->data);
+	}
+
 	if (opt.output_dir) {
 		base_dir = estrjoin("", opt.output_dir, "/", NULL);
 	}
 
-	if (win->file) {
-		tmpname = feh_unique_filename(base_dir, FEH_FILE(win->file->data)->name);
+	if (target) {
+		tmpname = feh_unique_filename(base_dir, target->name);
 	} else if (mode) {
 		char *tmp;
 		tmp = estrjoin(".", mode, "png", NULL);
@@ -2160,10 +2177,13 @@ void slideshow_save_image(winwidget win)
 	if (opt.verbose)
 		fprintf(stderr, "saving image to filename '%s'\n", tmpname);
 
-	gib_imlib_save_image_with_error_return(win->im, tmpname, &err);
+	gib_imlib_save_image_with_error_return(save_im, tmpname, &err);
 
 	if (err)
 		feh_print_load_error(tmpname, win, err, LOAD_ERROR_IMLIB);
+
+	if (loaded)
+		gib_imlib_free_image_and_decache(save_im);
 
 	free(tmpname);
 	return;

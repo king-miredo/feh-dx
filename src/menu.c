@@ -1258,7 +1258,10 @@ void feh_menu_init_single_win(void)
 	feh_menu_add_entry(m, "Save List", NULL, CB_SAVE_FILELIST, 0, NULL);
 	feh_menu_add_entry(m, "Copy Image to Clipboard", NULL, CB_COPY_IMAGE, 0, NULL);
 	feh_menu_add_entry(m, "Copy Image Path", NULL, CB_COPY_PATH, 0, NULL);
-	feh_menu_add_entry(m, "Edit in Place", "EDIT", 0, 0, NULL);
+	if (opt.edit)
+		feh_menu_add_entry(m, "Edit in Place", "EDIT", 0, 0, NULL);
+	else
+		feh_menu_add_entry(m, "Change View", "EDIT", 0, 0, NULL);
 	feh_menu_add_entry(m, "Background", "BACKGROUND", 0, 0, NULL);
 	if (opt.multiwindow || opt.slideshow) {
 		feh_menu_add_entry(m, NULL, NULL, 0, 0, NULL);
@@ -1328,7 +1331,10 @@ void feh_menu_init_thumbnail_viewer(void)
 	feh_menu_add_entry(m, "Save List", NULL, CB_SAVE_FILELIST, 0, NULL);
 	feh_menu_add_entry(m, "Copy Image to Clipboard", NULL, CB_COPY_IMAGE, 0, NULL);
 	feh_menu_add_entry(m, "Copy Image Path", NULL, CB_COPY_PATH, 0, NULL);
-	feh_menu_add_entry(m, "Edit in Place", "EDIT", 0, 0, NULL);
+	if (opt.edit)
+		feh_menu_add_entry(m, "Edit in Place", "EDIT", 0, 0, NULL);
+	else
+		feh_menu_add_entry(m, "Change View", "EDIT", 0, 0, NULL);
 	feh_menu_add_entry(m, "Background", "BACKGROUND", 0, 0, NULL);
 	feh_menu_add_entry(m, NULL, NULL, 0, 0, NULL);
 	feh_menu_add_entry(m, "Hide", NULL, CB_REMOVE_THUMB, 0, NULL);
@@ -1441,6 +1447,44 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 {
 	char *path;
 
+	/* feh-dx: in the thumbnail overview, background actions use the
+	 * selected thumbnail's file instead of the thumbnail sheet. */
+	if (m->fehwin && m->fehwin->type == WIN_TYPE_THUMBNAIL) {
+		int centered = 0, scaled = 0, filled = 0, bg_action = 1;
+
+		switch (action) {
+			case CB_BG_TILED:
+			case CB_BG_TILED_NOFILE:
+				break;
+			case CB_BG_SCALED:
+			case CB_BG_SCALED_NOFILE:
+				scaled = 1;
+				break;
+			case CB_BG_CENTERED:
+			case CB_BG_CENTERED_NOFILE:
+				centered = 1;
+				break;
+			case CB_BG_FILLED:
+			case CB_BG_FILLED_NOFILE:
+				filled = 1;
+				break;
+			default:
+				bg_action = 0;
+				break;
+		}
+		if (bg_action) {
+			feh_file *file = feh_thumbnail_get_selected_file();
+			Imlib_Image im = NULL;
+
+			if (file && feh_load_image(&im, file) && im) {
+				feh_wm_set_bg(file->filename, im, centered, scaled, filled,
+						data, 0);
+				gib_imlib_free_image_and_decache(im);
+			}
+			return;
+		}
+	}
+
 	switch (action) {
 		case CB_BG_TILED:
 			path = FEH_FILE(m->fehwin->file->data)->filename;
@@ -1490,7 +1534,6 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 					FEH_FILE(m->fehwin->file->data)->info->width = m->fehwin->im_w;
 					FEH_FILE(m->fehwin->file->data)->info->height = m->fehwin->im_h;
 				}
-				winwidget_resize(m->fehwin, m->fehwin->im_w, m->fehwin->im_h, 0);
 			}
 			winwidget_render_image(m->fehwin, 1, 0);
 			break;
@@ -1591,17 +1634,12 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 			feh_save_filelist();
 			break;
 		case CB_COPY_IMAGE:
-			if (m->fehwin && m->fehwin->im) {
-				if (!feh_clipboard_set_image(m->fehwin->im))
-					weprintf("Failed to copy image to clipboard (need wl-copy or xclip)");
-			}
+			if (m->fehwin && !feh_clipboard_copy_image(m->fehwin))
+				weprintf("Failed to copy image to clipboard (need wl-copy or xclip)");
 			break;
 		case CB_COPY_PATH:
-			if (m->fehwin && m->fehwin->file && m->fehwin->file->data) {
-				char *p = FEH_FILE(m->fehwin->file->data)->filename;
-				if (!feh_clipboard_set_text(p))
-					weprintf("Failed to copy image path to clipboard (need wl-copy, xclip, or xsel)");
-			}
+			if (m->fehwin && !feh_clipboard_copy_path(m->fehwin))
+				weprintf("Failed to copy image path to clipboard (need wl-copy, xclip, or xsel)");
 			break;
 		case CB_OPT_DRAW_FILENAME:
 			MENU_ITEM_TOGGLE(i);
@@ -1629,12 +1667,13 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 		case CB_OPT_FREEZE_WINDOW:
 			MENU_ITEM_TOGGLE(i);
 			if (MENU_ITEM_IS_ON(i)) {
-				opt.geom_flags = (WidthValue | HeightValue);
+				opt.geom_flags |= (WidthValue | HeightValue);
 				opt.geom_w = m->fehwin->w;
 				opt.geom_h = m->fehwin->h;
 			} else {
-				opt.geom_flags = 0;
+				opt.geom_flags &= ~(WidthValue | HeightValue);
 			}
+			winwidget_render_image(m->fehwin, 1, 0);
 			break;
 		case CB_OPT_FULLSCREEN:
 			feh_menu_cb_opt_fullscreen(m, i);
@@ -1748,7 +1787,8 @@ static feh_menu *feh_menu_func_gen_options(feh_menu * m)
 	feh_menu_add_toggle_entry(mm, "Auto-Zoom", NULL, CB_OPT_AUTO_ZOOM,
 				0, NULL, opt.zoom_mode);
 	feh_menu_add_toggle_entry(mm, "Freeze Window Size", NULL,
-				CB_OPT_FREEZE_WINDOW, 0, NULL, opt.geom_flags);
+				CB_OPT_FREEZE_WINDOW, 0, NULL,
+				(opt.geom_flags & (WidthValue | HeightValue)));
 	feh_menu_add_toggle_entry(mm, "Fullscreen", NULL,
 				CB_OPT_FULLSCREEN, 0, NULL, m->fehwin->full_screen);
 	feh_menu_add_toggle_entry(mm, "Keep viewport zoom & pos", NULL,

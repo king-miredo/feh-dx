@@ -36,6 +36,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "filelist.h"
 #include "imagecache.h"
 #include "signals.h"
+#include "thumbnail.h"
 #include "winwidget.h"
 #include "options.h"
 #include "timers.h"
@@ -195,6 +196,48 @@ int feh_clipboard_set_image(Imlib_Image im)
 	unlink(tmp);
 	free(tmp);
 	return ok;
+}
+
+int feh_clipboard_copy_image(winwidget winwid)
+{
+	feh_file *file;
+	Imlib_Image im = NULL;
+	int ok;
+
+	if (!winwid)
+		return 1;
+
+	if (winwid->type == WIN_TYPE_THUMBNAIL) {
+		file = feh_thumbnail_get_selected_file();
+		if (!file)
+			return 1;
+		if (!feh_load_image(&im, file) || !im)
+			return 0;
+		ok = feh_clipboard_set_image(im);
+		gib_imlib_free_image_and_decache(im);
+		return ok;
+	}
+
+	if (!winwid->im)
+		return 1;
+	return feh_clipboard_set_image(winwid->im);
+}
+
+int feh_clipboard_copy_path(winwidget winwid)
+{
+	feh_file *file = NULL;
+
+	if (!winwid)
+		return 1;
+
+	if (winwid->type == WIN_TYPE_THUMBNAIL)
+		file = feh_thumbnail_get_selected_file();
+	else if (winwid->file && winwid->file->data)
+		file = FEH_FILE(winwid->file->data);
+
+	if (!file || !file->filename)
+		return 1;
+	return feh_clipboard_set_text(file->filename);
 }
 
 
