@@ -1190,6 +1190,7 @@ void init_thumbnail_mode(void)
 		winwidget_render_image(g.win, 0, 0);
 		winwidget_show(g.win);
 		grid_focus_window(g.win);
+		feh_scan_start();
 		feh_add_timer(cb_grid_scan_poll, g.win, GRID_SCAN_POLL_DELAY,
 				"GRID_SCAN_POLL");
 		return;
