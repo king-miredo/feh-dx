@@ -6,10 +6,7 @@ stuff I want done, whether soon or at some point
 
 ## TODO list (note to agent - don't do these without being told, but you can and should clear items off of this as you finish them):
 
-* it should be a bit clearer when image loads are canceled (eg, if I use keyrepeat to scroll through images, I should have some idea of how far I'm moving in the list; you should 100% give suggestions - I kinda like being able to thumb through pictures)
 * all the new stuff we've added has configurable keybinds, right (eg, you should be able to remap the fit/100% toggle to something other than spacebar in the config)
-* lo-res cache? would let us show *something* for existing images while they load
-* preload/decode next image? could make things more responsive
 * general sanity check across the codebase at some point
 * high framerate gif playback can slow down at large zoom, fix
 

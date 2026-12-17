@@ -43,6 +43,13 @@ void feh_image_cache_put(const char *path, Imlib_Image image
 #endif
 		);
 
+/* Look up a small preview of a decoded image.  Returns a copy owned by the
+ * caller, or NULL on a miss. */
+Imlib_Image feh_preview_cache_get(const char *path);
+
+/* Return non-zero if path is currently cached (no copy is made). */
+int feh_image_cache_has(const char *path);
+
 /* Forget a single entry, e.g. before reloading a file from disk. */
 void feh_image_cache_drop(const char *path);
 

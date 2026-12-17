@@ -186,6 +186,9 @@ void slideshow_change_image(winwidget winwid, int change, int render);
 void slideshow_pause_toggle(winwidget w);
 void slideshow_window_closing(winwidget w);
 void slideshow_reload_image(winwidget w, int resize, int force_new);
+/* feh-dx: background preload of the next image */
+void slideshow_preload_cancel(void);
+void slideshow_preload_refresh(winwidget w);
 void init_keyevents(void);
 void init_buttonbindings(void);
 void setup_stdin(void);

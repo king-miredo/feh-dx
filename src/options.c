@@ -76,6 +76,7 @@ void init_parse_options(int argc, char **argv)
 	}
 	opt.zoom_mode = ZOOM_MODE_MAX; /* feh-dx: fit image to window by default (up/down) */
 	opt.menu_keys = 1;             /* feh-dx: show keybind hints in menus by default */
+	opt.preload_next = 1;          /* feh-dx: decode the next image in the background */
 #ifdef HAVE_INOTIFY
 	opt.auto_reload = 1;
 #endif				/* HAVE_INOTIFY */
@@ -415,6 +416,8 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 		{"reverse"       , 0, 0, OPTION_reverse},
 		{"output"        , 1, 0, OPTION_output},
 		{"preload"       , 0, 0, OPTION_preload},
+		{"preload-next"  , 0, 0, OPTION_preload_next},
+		{"no-preload-next", 0, 0, OPTION_no_preload_next},
 		{"quiet"         , 0, 0, OPTION_quiet},
 		{"recursive"     , 0, 0, OPTION_recursive},
 		{"stretch"       , 0, 0, OPTION_stretch},
@@ -711,6 +714,12 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 			break;
 		case OPTION_preload:
 			opt.preload = 1;
+			break;
+		case OPTION_preload_next:
+			opt.preload_next = 1;
+			break;
+		case OPTION_no_preload_next:
+			opt.preload_next = 0;
 			break;
 		case OPTION_quiet:
 			opt.quiet = 1;

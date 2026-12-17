@@ -1508,6 +1508,7 @@ void winwidget_free_image(winwidget w)
 	w->im = NULL;
 	w->im_w = 0;
 	w->im_h = 0;
+	w->placeholder = 0;
 	return;
 }
 

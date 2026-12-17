@@ -270,3 +270,49 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   (1-100, default 75) and `FEH_WINDOW_PERCENT` choose the initial window size;
   `--window-mode fit` and `FEH_WINDOW_MODE=fit` size the window to the image
   like classic feh.  `scale` remains the default.
+
+## Round 11: background preloading of the next image
+
+- **Preload the next image in slideshow mode.**  After the current image is
+  displayed (and the directory scan has settled), the next entry in the current
+  viewing direction is decoded in a background child and stored in the decoded
+  image cache.  Pressing next then hits the cache instead of touching the
+  filesystem or decoding again.  If an image is viewed after moving backwards,
+  the previous entry is preloaded instead, so browsing works in both
+  directions.
+- **No wasted work while key-repeating.**  Preloading starts after a short
+  (50 ms) delay, so rapid navigation does not fork a decoder for every skipped
+  file.  If next/prev is pressed while the preload of that exact target is
+  still running, the job is promoted to the foreground load instead of being
+  cancelled and restarted.
+- **Safe around filelist changes.**  Any preload host is cancelled before
+  sorting, randomizing, reloading, removing files or closing the window.  A
+  preload that fails to decode is discarded silently and normal navigation
+  still skips it as usual.  Preloading is disabled when the decoded cache is
+  disabled (`FEH_IMAGE_CACHE_MB=0`), and can be turned off with
+  `--no-preload-next` (`--preload-next` re-enables it).
+- **Paused slideshows stay paused.**  While a background load/preload keeps
+  timers running, the slide-change and auto-reload timers now defer themselves
+  when paused instead of advancing the slideshow.
+
+## Round 12: canceled-load feedback and low-resolution previews
+
+- **Short grace period before cancelling a load.**  Navigating away from a
+  freshly started load no longer cancels it immediately.  The load gets 50 ms
+  to finish; if it completes in time the image is shown briefly, then the
+  queued navigation continues.  Rapid key repeat keeps at most one queued
+  target and navigates relative to it.
+- **Skipped-file feedback.**  Files whose loads are abandoned are collected while
+  the new target loads.  The status overlay lists their file names and the
+  window title shows the skipped count together with the current filelist
+  position (`[17 of 120] - name`).  After the next image appears the status
+  briefly shows the skipped names (for example `Skipped: a.jpg, b.jpg`) before
+  clearing.
+- **Low-resolution preview cache.**  Every image placed in the decoded cache
+  also gets a separate downscaled copy (max dimension 256 px, 16 MiB default,
+  `FEH_PREVIEW_CACHE_MB`, disabled when the main cache is disabled).  When
+  loading a file that is no longer in the full cache but still has a preview,
+  the preview is shown as a placeholder until the full image arrives.  Previews
+  are dropped together with their cache entry on reload.
+- **Docs:** man page updated for the grace period, skipped-name feedback and
+  preview cache.  `TODO.txt` cleared of both completed items.

@@ -114,23 +114,57 @@ enum slideshow_load_reason {
 	LOAD_REASON_RELOAD
 };
 
+/* Do not cancel a load until it has had this long to finish, so a quick
+ * load can still flash by while the user holds down a navigation key. */
+#define LOAD_CANCEL_GRACE 0.05
+#define MAX_SKIPPED_SHOWN 3
+
 static winwidget load_window = NULL;
 static gib_list *load_target = NULL;
 static int load_reason = LOAD_REASON_NAV;
 static int load_step = FORWARD;
 static int load_render = 1;
 static int load_scan_complete_pending = 0;
+static int load_preload_dir = -1;
 static gib_list *load_standin = NULL;
 static char *load_last_status = NULL;
 static char *load_last_title = NULL;
 
+/* A navigation requested while the current load is still in its grace period. */
+static gib_list *load_pending_target = NULL;
+static int load_pending_reason = LOAD_REASON_NAV;
+static int load_pending_render = 1;
+static int load_pending_step = FORWARD;
+static int load_pending_preload_dir = -1;
+
+/* Files whose loads were abandoned before they could be displayed. */
+static char *skipped_names[MAX_SKIPPED_SHOWN];
+static int skipped_shown = 0;
+static int skipped_total = 0;
+
+/* feh-dx: background preload of the next image in the current direction. */
+static load_job *preload_job = NULL;
+static gib_list *preload_target = NULL;
+static winwidget preload_window = NULL;
+
 static void cb_scan_complete(winwidget w);
 static void cb_load_poll(void *data);
+static void cb_load_grace(void *data);
+static void cb_skip_notice_clear(void *data);
+static void slideshow_finish_load(winwidget w, load_job_state state);
+static void slideshow_start_load_full(winwidget w, gib_list * node,
+		int reason, int render, int step, int preload_dir);
+static void slideshow_show_placeholder(winwidget w, gib_list * node,
+		Imlib_Image im);
+static void cb_preload_start(void *data);
+static void cb_preload_poll(void *data);
 static void slideshow_try_preview(winwidget w);
+static void slideshow_preload_schedule(winwidget w, gib_list * from, int dir);
+static void slideshow_preload_cancel_internal(void);
 static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
-		feh_anim * anim, int from_cache);
+		feh_anim * anim, int from_cache, int preload_dir);
 static void slideshow_handle_failure(winwidget w, gib_list * node, int reason,
-		int render, int step);
+		int render, int step, int preload_dir);
 
 static void slideshow_free_preview_temp(void)
 {
@@ -161,6 +195,115 @@ static void slideshow_reset_load_status(void)
 	load_last_title = NULL;
 }
 
+static void slideshow_skip_reset(void)
+{
+	int i;
+
+	for (i = 0; i < skipped_shown; i++) {
+		free(skipped_names[i]);
+		skipped_names[i] = NULL;
+	}
+	skipped_shown = 0;
+	skipped_total = 0;
+}
+
+static void slideshow_skip_store(const char *name)
+{
+	if (!name || !*name)
+		return;
+
+	if (skipped_shown > 0 && !strcmp(skipped_names[skipped_shown - 1], name))
+		return;
+
+	if (skipped_shown < MAX_SKIPPED_SHOWN) {
+		skipped_names[skipped_shown++] = estrdup((char *) name);
+	} else {
+		free(skipped_names[0]);
+		memmove(&skipped_names[0], &skipped_names[1],
+				sizeof(skipped_names[0]) * (MAX_SKIPPED_SHOWN - 1));
+		skipped_names[MAX_SKIPPED_SHOWN - 1] = estrdup((char *) name);
+	}
+	skipped_total++;
+}
+
+static void slideshow_skip_record_node(gib_list * node)
+{
+	feh_file *file;
+	const char *name;
+
+	if (!node || !node->data)
+		return;
+	file = FEH_FILE(node->data);
+	if (!file)
+		return;
+	name = file->name ? file->name : file->filename;
+	if (name) {
+		const char *base = strrchr(name, '/');
+
+		slideshow_skip_store(base ? base + 1 : name);
+	}
+}
+
+static void slideshow_skip_format(char *buf, size_t len)
+{
+	size_t used;
+	int i;
+
+	if (!buf || !len)
+		return;
+	buf[0] = '\0';
+	if (skipped_total <= 0)
+		return;
+
+	if (skipped_total > skipped_shown)
+		used = snprintf(buf, len, "Skipped %d: ...", skipped_total);
+	else
+		used = snprintf(buf, len, "Skipped: ");
+	if (used >= len)
+		return;
+
+	for (i = 0; i < skipped_shown; i++) {
+		used += snprintf(buf + used, len - used, "%s%s",
+				(i ? ", " : ""), skipped_names[i]);
+		if (used >= len)
+			break;
+	}
+}
+
+static void slideshow_clear_pending(void)
+{
+	load_pending_target = NULL;
+	load_pending_reason = LOAD_REASON_NAV;
+	load_pending_render = 1;
+	load_pending_step = FORWARD;
+	load_pending_preload_dir = -1;
+	feh_remove_timer_by_name("LOAD_GRACE");
+}
+
+static void cb_skip_notice_clear(void *data)
+{
+	winwidget w = (winwidget) data;
+
+	if (!w || w->load_job)
+		return;
+	if (w->status_text && !strncmp(w->status_text, "Skipped", 7))
+		winwidget_set_status(w, NULL);
+}
+
+static void slideshow_skip_notice_install(winwidget w)
+{
+	char skip[PATH_MAX + 128];
+
+	slideshow_skip_format(skip, sizeof(skip));
+	if (skip[0]) {
+		winwidget_set_status(w, skip);
+		feh_add_timer(cb_skip_notice_clear, w, 1.0, "SKIP_NOTICE");
+		slideshow_skip_reset();
+	} else {
+		winwidget_set_status(w, NULL);
+	}
+}
+
 static void slideshow_add_timers(winwidget w)
 {
 	if (opt.slideshow_delay > 0.0)
@@ -170,12 +313,17 @@ static void slideshow_add_timers(winwidget w)
 	return;
 }
 
-static void slideshow_update_load_status(winwidget w)
+static void slideshow_update_load_status(winwidget w, int force)
 {
 	load_job *job;
-	char detail[PATH_MAX + 96];
-	char title[PATH_MAX + 128];
+	gib_list *node;
+	gib_list *pos_node;
+	char detail[PATH_MAX * 2 + 256];
+	char title[PATH_MAX * 2 + 256];
+	char skip[PATH_MAX + 128];
+	char state[64];
 	const char *name;
+	const char *default_title = PACKAGE " [%u of %l] - %f";
 	double elapsed;
 	int phase, percent;
 	long long done, total;
@@ -183,18 +331,23 @@ static void slideshow_update_load_status(winwidget w)
 	if (!w || !(job = w->load_job))
 		return;
 
+	node = load_pending_target ? load_pending_target : load_target;
 	elapsed = load_job_elapsed(job);
-	name = load_job_name(job);
+	name = (node && node->data) ? FEH_FILE(node->data)->name : load_job_name(job);
 	phase = load_job_phase(job);
 	percent = load_job_percent(job);
 	done = load_job_done(job);
 	total = load_job_total(job);
 
-	/* Keep fast local loads quiet and flicker-free. */
-	if (w->im && elapsed < 0.2)
+	/* Keep fast local loads quiet and flicker-free unless there is a
+	 * pending navigation or skipped-file feedback to show. */
+	if (!force && w->im && elapsed < 0.2 && !load_pending_target
+			&& !skipped_total)
 		return;
 
-	if (phase == FEH_LOAD_PHASE_READ && total > 0) {
+	if (load_pending_target) {
+		snprintf(detail, sizeof(detail), "Loading %s...", name);
+	} else if (phase == FEH_LOAD_PHASE_READ && total > 0) {
 		if (total >= 1024 * 1024)
 			snprintf(detail, sizeof(detail),
 					"Loading %s... %.1f / %.1f MB (%d%%)",
@@ -219,18 +372,228 @@ static void slideshow_update_load_status(winwidget w)
 				name, elapsed);
 	}
 
+	slideshow_skip_format(skip, sizeof(skip));
+	if (skip[0]) {
+		size_t used = strlen(detail);
+
+		if (used + 3 < sizeof(detail))
+			snprintf(detail + used, sizeof(detail) - used, " | %s", skip);
+	}
+
 	if (!load_last_status || strcmp(load_last_status, detail)) {
 		free(load_last_status);
 		load_last_status = estrdup(detail);
 		winwidget_set_status(w, detail);
 	}
 
-	snprintf(title, sizeof(title), "%s (%s)", PACKAGE, detail);
+	if (load_pending_target)
+		snprintf(state, sizeof(state), "loading...");
+	else if (phase == FEH_LOAD_PHASE_READ && total > 0)
+		snprintf(state, sizeof(state), "loading %d%%", percent);
+	else if (phase == FEH_LOAD_PHASE_DECODE && percent >= 0)
+		snprintf(state, sizeof(state), "decoding %d%%", percent);
+	else if (phase == FEH_LOAD_PHASE_DECODE)
+		snprintf(state, sizeof(state), "decoding...");
+	else
+		snprintf(state, sizeof(state), "loading...");
+
+	pos_node = (node && node->data)
+		? gib_list_find_by_data(filelist, node->data) : NULL;
+	{
+		char *base_title = NULL;
+
+		if (node && node->data && pos_node == node) {
+			if (opt.title && strcmp(opt.title, default_title) != 0) {
+				base_title = feh_printf(opt.title, FEH_FILE(node->data), w, 0);
+			} else {
+				char tmp[PATH_MAX + 64];
+
+				snprintf(tmp, sizeof(tmp), "%s [%d of %d] - %s",
+						PACKAGE, gib_list_num(filelist, node) + 1,
+						gib_list_length(filelist), name);
+				base_title = estrdup(tmp);
+			}
+		} else if (node && node->data) {
+			if (opt.title && strcmp(opt.title, default_title) != 0) {
+				base_title = feh_printf(opt.title, FEH_FILE(node->data), w, 0);
+			} else {
+				char tmp[PATH_MAX + 64];
+
+				snprintf(tmp, sizeof(tmp), "%s - %s", PACKAGE, name);
+				base_title = estrdup(tmp);
+			}
+		} else {
+			base_title = estrdup(PACKAGE);
+		}
+
+		if (skipped_total > 0)
+			snprintf(title, sizeof(title), "%s (%s, %d skipped)",
+					base_title, state, skipped_total);
+		else
+			snprintf(title, sizeof(title), "%s (%s)", base_title, state);
+		free(base_title);
+	}
+
 	if (!load_last_title || strcmp(load_last_title, title)) {
 		free(load_last_title);
 		load_last_title = estrdup(title);
 		winwidget_rename(w, title);
 	}
+}
+
+static void slideshow_preload_cancel_internal(void)
+{
+	if (preload_job) {
+		load_job_cancel(preload_job);
+		load_job_free(preload_job);
+		preload_job = NULL;
+	}
+	feh_remove_timer_by_name("PRELOAD_START");
+	feh_remove_timer_by_name("PRELOAD_POLL");
+	preload_target = NULL;
+	preload_window = NULL;
+}
+
+void slideshow_preload_cancel(void)
+{
+	slideshow_preload_cancel_internal();
+}
+
+static gib_list *slideshow_preload_neighbor(gib_list * node, int dir)
+{
+	if (!node || !filelist)
+		return NULL;
+
+	if (dir == BACK)
+		return node->prev ? node->prev : gib_list_last(filelist);
+
+	return node->next ? node->next : filelist;
+}
+
+static void slideshow_preload_schedule(winwidget w, gib_list * from, int dir)
+{
+	gib_list *target;
+
+	slideshow_preload_cancel_internal();
+
+	if (!opt.preload_next || !opt.slideshow || opt.mode != MODE_NORMAL)
+		return;
+	if (!w || w->type != WIN_TYPE_SLIDESHOW || w->load_job)
+		return;
+	if (feh_scan_pending() || filelist_len < 2 || !from || !from->data)
+		return;
+	if (feh_image_cache_limit() == 0)
+		return;
+	if (gib_list_find_by_data(filelist, from->data) != from)
+		return;
+
+	target = slideshow_preload_neighbor(from, dir);
+	if (!target || target == from || !target->data)
+		return;
+	if (feh_image_cache_has(FEH_FILE(target->data)->filename))
+		return;
+
+	preload_window = w;
+	preload_target = target;
+	/* Give key-repeat navigation a moment to settle before forking a
+	 * decoder for an image the user may already have skipped past. */
+	feh_add_timer(cb_preload_start, w, 0.05, "PRELOAD_START");
+}
+
+void slideshow_preload_refresh(winwidget w)
+{
+	gib_list *from = NULL;
+
+	if (!w)
+		return;
+
+	if (current_file && current_file->data)
+		from = current_file;
+	else if (w->file && w->file->data)
+		from = w->file;
+
+	slideshow_preload_schedule(w, from, FORWARD);
+}
+
+static void cb_preload_start(void *data)
+{
+	winwidget w = (winwidget) data;
+	gib_list *target = preload_target;
+
+	if (!w || w != preload_window || preload_job)
+		return;
+
+	if (!target || !target->data
+			|| gib_list_find_by_data(filelist, target->data) != target
+			|| !opt.preload_next || !opt.slideshow
+			|| opt.mode != MODE_NORMAL || w->type != WIN_TYPE_SLIDESHOW
+			|| w->load_job || feh_scan_pending() || filelist_len < 2
+			|| feh_image_cache_limit() == 0
+			|| feh_image_cache_has(FEH_FILE(target->data)->filename)) {
+		slideshow_preload_cancel_internal();
+		return;
+	}
+
+	preload_job = load_job_start(FEH_FILE(target->data), 1, 1);
+	if (!preload_job) {
+		slideshow_preload_cancel_internal();
+		return;
+	}
+
+	feh_add_timer(cb_preload_poll, w, 0.05, "PRELOAD_POLL");
+}
+
+static void cb_preload_poll(void *data)
+{
+	winwidget w = (winwidget) data;
+	load_job_state state;
+	gib_list *target = preload_target;
+
+	if (!w || w != preload_window || !preload_job)
+		return;
+
+	if (!target || !target->data
+			|| gib_list_find_by_data(filelist, target->data) != target) {
+		slideshow_preload_cancel_internal();
+		return;
+	}
+
+	state = load_job_poll(preload_job);
+	if (state == LOAD_JOB_RUNNING) {
+		feh_add_timer(cb_preload_poll, w, 0.05, "PRELOAD_POLL");
+		return;
+	}
+
+	if (state == LOAD_JOB_OK) {
+		Imlib_Image im = load_job_take_image(preload_job);
+#ifdef IMLIB_IMAGE_ANIMATED
+		feh_anim *anim = load_job_take_anim(preload_job);
+#endif
+
+		if (im && !feh_should_ignore_image(im)) {
+#ifdef IMLIB_IMAGE_ANIMATED
+			feh_image_cache_put(FEH_FILE(target->data)->filename,
+					im, anim);
+			if (anim)
+				feh_anim_free(anim);
+#else
+			feh_image_cache_put(FEH_FILE(target->data)->filename, im);
+#endif
+			gib_imlib_free_image_and_decache(im);
+		} else {
+#ifdef IMLIB_IMAGE_ANIMATED
+			if (anim)
+				feh_anim_free(anim);
+#endif
+			if (im)
+				gib_imlib_free_image_and_decache(im);
+		}
+	}
+
+	load_job_free(preload_job);
+	preload_job = NULL;
+	preload_target = NULL;
+	preload_window = NULL;
 }
 
 static void slideshow_cancel_load(void)
@@ -248,11 +611,35 @@ static void slideshow_cancel_load(void)
 
 	load_window = NULL;
 	load_target = NULL;
+	load_preload_dir = -1;
+	slideshow_clear_pending();
 	slideshow_reset_load_status();
 }
 
-static void slideshow_start_load(winwidget w, gib_list * node, int reason,
-		int render, int step)
+static void slideshow_show_placeholder(winwidget w, gib_list * node,
+		Imlib_Image im)
+{
+	if (!w || !node || !node->data || !im) {
+		if (im)
+			gib_imlib_free_image_and_decache(im);
+		return;
+	}
+
+	winwidget_free_image(w);
+	w->im = im;
+	w->from_cache = 0;
+	w->placeholder = 1;
+	w->mode = MODE_NORMAL;
+	w->file = node;
+	w->im_w = gib_imlib_image_get_width(w->im);
+	w->im_h = gib_imlib_image_get_height(w->im);
+	winwidget_reset_image(w);
+	winwidget_render_image(w, 1, 0);
+	winwidget_set_busy(w, 1);
+}
+
+static void slideshow_start_load_full(winwidget w, gib_list * node,
+		int reason, int render, int step, int preload_dir)
 {
 	load_job *job;
 
@@ -260,6 +647,33 @@ static void slideshow_start_load(winwidget w, gib_list * node, int reason,
 		return;
 
 	slideshow_cancel_load();
+
+	/* A still-running preload of the requested target can be handed over to
+	 * the foreground loader instead of being cancelled and restarted. */
+	if (reason != LOAD_REASON_RELOAD && preload_job
+			&& preload_window == w && preload_target == node
+			&& gib_list_find_by_data(filelist, node->data) == node) {
+		job = preload_job;
+		preload_job = NULL;
+		preload_target = NULL;
+		preload_window = NULL;
+		feh_remove_timer_by_name("PRELOAD_POLL");
+
+		w->load_job = job;
+		load_window = w;
+		load_target = node;
+		load_reason = reason;
+		load_render = render;
+		load_step = step;
+		load_preload_dir = preload_dir;
+
+		winwidget_set_busy(w, 1);
+		feh_add_timer(cb_load_poll, w, 0.05, "LOAD_POLL");
+		slideshow_update_load_status(w, 1);
+		return;
+	}
+
+	slideshow_preload_cancel_internal();
 
 	/* Revisiting a recently displayed image should not touch the filesystem
 	 * at all.  Reloads deliberately bypass the cache (and drop the entry). */
@@ -274,7 +688,8 @@ static void slideshow_start_load(winwidget w, gib_list * node, int reason,
 #endif
 
 		if (cached) {
-			slideshow_install(w, node, cached, cached_anim, 1);
+			slideshow_install(w, node, cached, cached_anim, 1,
+					preload_dir);
 
 			if (reason == LOAD_REASON_INITIAL)
 				slideshow_add_timers(w);
@@ -286,10 +701,25 @@ static void slideshow_start_load(winwidget w, gib_list * node, int reason,
 		}
 	}
 
+	/* Show a small cached preview of the target while the full image loads. */
+	if (reason == LOAD_REASON_NAV) {
+		Imlib_Image preview = feh_preview_cache_get(
+				FEH_FILE(node->data)->filename);
+
+		if (preview) {
+			slideshow_show_placeholder(w, node, preview);
+		} else if (w->placeholder) {
+			winwidget_free_image(w);
+			w->file = NULL;
+			winwidget_render_image(w, 0, 0);
+		}
+	}
+
 	job = load_job_start(FEH_FILE(node->data), 1,
 			reason == LOAD_REASON_START_AT_PREVIEW);
 	if (!job) {
-		slideshow_handle_failure(w, node, reason, render, step);
+		slideshow_handle_failure(w, node, reason, render, step,
+				preload_dir);
 		return;
 	}
 
@@ -299,21 +729,119 @@ static void slideshow_start_load(winwidget w, gib_list * node, int reason,
 	load_reason = reason;
 	load_render = render;
 	load_step = step;
+	load_preload_dir = preload_dir;
 
 	winwidget_set_busy(w, 1);
+	feh_add_timer(cb_load_poll, w, 0.05, "LOAD_POLL");
+	slideshow_update_load_status(w, 1);
+}
 
-	if (!w->im) {
-		char status[PATH_MAX + 32];
+static void slideshow_start_load(winwidget w, gib_list * node, int reason,
+		int render, int step, int preload_dir)
+{
+	load_job *job;
+	double elapsed;
 
-		snprintf(status, sizeof(status), "Loading %s...",
-				FEH_FILE(node->data)->name);
-		winwidget_set_status(w, status);
-	} else {
-		/* Drop a stale progress overlay from a previous load. */
-		winwidget_set_status(w, NULL);
+	if (!w || !node || !node->data)
+		return;
+
+	job = w->load_job;
+
+	if (job && load_window == w && load_target && load_target != node
+			&& (reason == LOAD_REASON_NAV || reason == LOAD_REASON_RELOAD)
+			&& (elapsed = load_job_elapsed(job)) < LOAD_CANCEL_GRACE) {
+		if (load_pending_target && load_pending_target != node
+				&& load_pending_target != load_target)
+			slideshow_skip_record_node(load_pending_target);
+
+		if (node == load_target) {
+			/* The user came back to the image currently loading. */
+			slideshow_clear_pending();
+			slideshow_update_load_status(w, 1);
+			return;
+		}
+
+		load_pending_target = node;
+		load_pending_reason = reason;
+		load_pending_render = render;
+		load_pending_step = step;
+		load_pending_preload_dir = preload_dir;
+		{
+			double remain = LOAD_CANCEL_GRACE - elapsed;
+
+			if (remain < 0.005)
+				remain = 0.005;
+			feh_add_timer(cb_load_grace, w, remain, "LOAD_GRACE");
+		}
+		slideshow_update_load_status(w, 1);
+		return;
 	}
 
-	feh_add_timer(cb_load_poll, w, 0.05, "LOAD_POLL");
+	if (load_pending_target) {
+		if (load_pending_target != node)
+			slideshow_skip_record_node(load_pending_target);
+		slideshow_clear_pending();
+	}
+
+	if (job && load_window == w && load_target && load_target != node
+			&& (reason == LOAD_REASON_NAV || reason == LOAD_REASON_RELOAD))
+		slideshow_skip_record_node(load_target);
+
+	slideshow_start_load_full(w, node, reason, render, step, preload_dir);
+}
+
+static void slideshow_apply_pending(winwidget w)
+{
+	gib_list *target = load_pending_target;
+	int reason = load_pending_reason;
+	int render = load_pending_render;
+	int step = load_pending_step;
+	int preload_dir = load_pending_preload_dir;
+
+	if (!target)
+		return;
+	slideshow_clear_pending();
+
+	if (!target->data
+			|| gib_list_find_by_data(filelist, target->data) != target)
+		return;
+	if (w && w->load_job && load_target && load_target != target
+			&& (reason == LOAD_REASON_NAV || reason == LOAD_REASON_RELOAD))
+		slideshow_skip_record_node(load_target);
+
+	slideshow_start_load_full(w, target, reason, render, step, preload_dir);
+}
+
+static void cb_load_grace(void *data)
+{
+	winwidget w = (winwidget) data;
+	double elapsed;
+	load_job_state state;
+
+	if (!w || w != load_window || !w->load_job || !load_pending_target) {
+		slideshow_clear_pending();
+		return;
+	}
+
+	elapsed = load_job_elapsed(w->load_job);
+	if (elapsed < LOAD_CANCEL_GRACE) {
+		double remain = LOAD_CANCEL_GRACE - elapsed;
+
+		if (remain < 0.005)
+			remain = 0.005;
+		feh_add_timer(cb_load_grace, w, remain, "LOAD_GRACE");
+		return;
+	}
+
+	state = load_job_poll(w->load_job);
+	if (state != LOAD_JOB_RUNNING) {
+		/* The load finished inside the grace window: show it briefly,
+		 * then continue to the pending image. */
+		slideshow_finish_load(w, state);
+		return;
+	}
+
+	slideshow_apply_pending(w);
 }
 
 static void slideshow_set_file_info(feh_file * file, Imlib_Image im)
@@ -334,7 +862,7 @@ static void slideshow_set_file_info(feh_file * file, Imlib_Image im)
 }
 
 static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
-		feh_anim * anim, int from_cache)
+		feh_anim * anim, int from_cache, int preload_dir)
 {
 	feh_file *file = FEH_FILE(node->data);
 	gib_list *old_node = w->file;
@@ -343,6 +871,7 @@ static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
 
 	w->im = im;
 	w->from_cache = from_cache ? 1 : 0;
+	w->placeholder = 0;
 #ifdef IMLIB_IMAGE_ANIMATED
 	w->anim = anim;
 #else
@@ -366,7 +895,10 @@ static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
 	winwidget_reset_image(w);
 	winwidget_render_image(w, 1, 0);
 	winwidget_set_busy(w, 0);
-	winwidget_set_status(w, NULL);
+	if (!load_pending_target)
+		slideshow_skip_notice_install(w);
+	else
+		winwidget_set_status(w, NULL);
 
 	/* The first image is up; let the deferred directory scan proceed. */
 	feh_scan_release_directory();
@@ -378,10 +910,13 @@ static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
 		slideshow_free_standin(load_standin);
 		load_standin = NULL;
 	}
+
+	if (preload_dir >= 0)
+		slideshow_preload_schedule(w, node, preload_dir);
 }
 
 static void slideshow_handle_failure(winwidget w, gib_list * node, int reason,
-		int render, int step)
+		int render, int step, int preload_dir)
 {
 	gib_list *next;
 	gib_list *prev;
@@ -428,6 +963,11 @@ static void slideshow_handle_failure(winwidget w, gib_list * node, int reason,
 
 	/* INITIAL / NAV: the target could not be decoded.  Drop it and keep
 	 * looking in the same direction. */
+	if (node == w->file && w->placeholder) {
+		winwidget_free_image(w);
+		w->file = NULL;
+		winwidget_render_image(w, 0, 0);
+	}
 	if (node == w->file) {
 		/* We were asked to reload the image which is currently displayed.
 		 * Keep showing it rather than discarding its file entry. */
@@ -469,7 +1009,7 @@ static void slideshow_handle_failure(winwidget w, gib_list * node, int reason,
 		return;
 	}
 
-	slideshow_start_load(w, target, reason, render, step);
+	slideshow_start_load(w, target, reason, render, step, preload_dir);
 }
 
 static void slideshow_complete_load(winwidget w, int ok)
@@ -479,12 +1019,14 @@ static void slideshow_complete_load(winwidget w, int ok)
 	int reason = load_reason;
 	int render = load_render;
 	int step = load_step;
+	int preload_dir = load_preload_dir;
 	Imlib_Image im = NULL;
 	feh_anim *anim = NULL;
 
 	w->load_job = NULL;
 	load_window = NULL;
 	load_target = NULL;
+	load_preload_dir = -1;
 	slideshow_reset_load_status();
 
 	if (ok && job) {
@@ -516,7 +1058,7 @@ static void slideshow_complete_load(winwidget w, int ok)
 		feh_image_cache_put(FEH_FILE(node->data)->filename, im);
 #endif
 
-		slideshow_install(w, node, im, anim, 0);
+		slideshow_install(w, node, im, anim, 0, preload_dir);
 
 		if (reason == LOAD_REASON_INITIAL)
 			slideshow_add_timers(w);
@@ -532,7 +1074,47 @@ static void slideshow_complete_load(winwidget w, int ok)
 	}
 
 	winwidget_set_busy(w, 0);
-	slideshow_handle_failure(w, node, reason, render, step);
+	slideshow_handle_failure(w, node, reason, render, step, preload_dir);
+}
+
+static void slideshow_finish_load(winwidget w, load_job_state state)
+{
+	int ok = (state == LOAD_JOB_OK);
+
+	if (load_pending_target) {
+		if (!ok) {
+			slideshow_clear_pending();
+			slideshow_complete_load(w, 0);
+			return;
+		}
+
+		{
+			gib_list *target = load_pending_target;
+			int reason = load_pending_reason;
+			int render = load_pending_render;
+			int step = load_pending_step;
+			int preload_dir = load_pending_preload_dir;
+
+			/* Show the image that finished inside the grace window, then
+			 * move on to the pending navigation. */
+			slideshow_complete_load(w, 1);
+			if (w->load_job) {
+				slideshow_clear_pending();
+				return;
+			}
+			if (load_pending_target == target && target && target->data
+					&& gib_list_find_by_data(filelist, target->data) == target) {
+				slideshow_clear_pending();
+				slideshow_start_load_full(w, target, reason, render,
+						step, preload_dir);
+			} else {
+				slideshow_clear_pending();
+			}
+			return;
+		}
+	}
+
+	slideshow_complete_load(w, ok);
 }
 
 static void cb_load_poll(void *data)
@@ -546,12 +1128,12 @@ static void cb_load_poll(void *data)
 	state = load_job_poll(w->load_job);
 
 	if (state == LOAD_JOB_RUNNING) {
-		slideshow_update_load_status(w);
+		slideshow_update_load_status(w, 0);
 		feh_add_timer(cb_load_poll, w, 0.05, "LOAD_POLL");
 		return;
 	}
 
-	slideshow_complete_load(w, state == LOAD_JOB_OK);
+	slideshow_finish_load(w, state);
 }
 
 static void slideshow_try_preview(winwidget w)
@@ -570,7 +1152,7 @@ static void slideshow_try_preview(winwidget w)
 		candidate = gib_list_find_by_data(filelist, first);
 		if (candidate)
 			slideshow_start_load(w, candidate, LOAD_REASON_PREVIEW, 1,
-					FORWARD);
+					FORWARD, -1);
 	}
 }
 
@@ -597,7 +1179,8 @@ static void slideshow_start_at_preview(winwidget w)
 		slideshow_free_preview_temp();
 	preview_temp_node = node;
 
-	slideshow_start_load(w, node, LOAD_REASON_START_AT_PREVIEW, 1, FORWARD);
+	slideshow_start_load(w, node, LOAD_REASON_START_AT_PREVIEW, 1, FORWARD,
+			-1);
 }
 
 static void cb_scan_complete(winwidget w)
@@ -609,6 +1192,7 @@ static void cb_scan_complete(winwidget w)
 	int need_load;
 	int had_image = (w->im != NULL);
 
+	slideshow_preload_cancel_internal();
 	feh_scan_discard_previews();
 	load_scan_complete_pending = 0;
 	start_at_preview_pending = 0;
@@ -706,6 +1290,7 @@ static void cb_scan_complete(winwidget w)
 		winwidget_set_busy(w, 0);
 		winwidget_set_status(w, NULL);
 		slideshow_add_timers(w);
+		slideshow_preload_schedule(w, target, FORWARD);
 		return;
 	}
 
@@ -722,7 +1307,8 @@ static void cb_scan_complete(winwidget w)
 		w->file = NULL;
 	}
 
-	slideshow_start_load(w, target, LOAD_REASON_INITIAL, 1, FORWARD);
+	slideshow_start_load(w, target, LOAD_REASON_INITIAL, 1, FORWARD,
+			FORWARD);
 }
 
 static void cb_scan_poll(void *data)
@@ -863,7 +1449,8 @@ void init_slideshow_mode(void)
 			show_mini_usage();
 		}
 
-		slideshow_start_load(w, target, LOAD_REASON_INITIAL, 1, FORWARD);
+		slideshow_start_load(w, target, LOAD_REASON_INITIAL, 1, FORWARD,
+				FORWARD);
 		return;
 	}
 
@@ -912,6 +1499,12 @@ void slideshow_window_closing(winwidget w)
 {
 	if (load_window == w || (w && w->load_job))
 		slideshow_cancel_load();
+
+	if (preload_window == w || !w)
+		slideshow_preload_cancel_internal();
+
+	if (!w)
+		slideshow_skip_reset();
 
 	if (load_standin) {
 		if (w && w->file == load_standin)
@@ -971,12 +1564,19 @@ void slideshow_reload_image(winwidget w, int resize, int force_new)
 	}
 
 	(void) force_new;
-	slideshow_start_load(w, node, reason, resize, step);
+	slideshow_start_load(w, node, reason, resize, step, FORWARD);
 }
 
 void cb_slide_timer(void *data)
 {
 	winwidget w = (winwidget) data;
+
+	if (opt.paused) {
+		if (opt.slideshow_delay > 0.0)
+			feh_add_timer(cb_slide_timer, w, opt.slideshow_delay,
+					"SLIDE_CHANGE");
+		return;
+	}
 
 	if (w && w->load_job) {
 		if (opt.slideshow_delay > 0.0)
@@ -996,10 +1596,17 @@ void cb_reload_timer(void *data)
 
 	winwidget w = (winwidget) data;
 
+	if (opt.paused) {
+		feh_add_unique_timer(cb_reload_timer, w, opt.reload);
+		return;
+	}
+
 	if (w && w->load_job) {
 		feh_add_unique_timer(cb_reload_timer, w, opt.reload);
 		return;
 	}
+
+	slideshow_preload_cancel_internal();
 
 	/*
 	 * multi-window mode has no concept of a "current file" and
@@ -1062,7 +1669,12 @@ void slideshow_change_image(winwidget winwid, int change, int render)
 	gib_list *target = NULL;
 	int jmp = 1;
 	int step;
+	int nav_preload_dir;
 	int our_filelist_len = filelist_len;
+
+	nav_preload_dir = (change == SLIDE_PREV || change == SLIDE_JUMP_BACK
+			|| change == SLIDE_JUMP_PREV_DIR
+			|| change == SLIDE_LAST) ? BACK : FORWARD;
 
 	/* feh-dx: while an initial scan is still running there may be no current
 	 * filelist entry yet (e.g. only the --start-at preview is shown). */
@@ -1075,11 +1687,15 @@ void slideshow_change_image(winwidget winwid, int change, int render)
 		return;
 
 	/*
-	 * If a load is already pending, navigate relative to its target so that
-	 * repeatedly pressing "next" skips images instead of retrying the same
-	 * one.
+	 * If a load is already pending, navigate relative to its target (or the
+	 * queued target, if it is still waiting out the cancel grace period) so
+	 * that repeatedly pressing "next" skips images instead of retrying the
+	 * same one.
 	 */
-	base = (winwid->load_job && load_target) ? load_target : current_file;
+	if (winwid->load_job && load_target)
+		base = load_pending_target ? load_pending_target : load_target;
+	else
+		base = current_file;
 	previous_file = base;
 
 	/* Ok. I do this in such an odd way to ensure that if the last or first *
@@ -1201,7 +1817,8 @@ void slideshow_change_image(winwidget winwid, int change, int render)
 	if (!winwid->load_job && target == current_file)
 		return;
 
-	slideshow_start_load(winwid, target, LOAD_REASON_NAV, render, step);
+	slideshow_start_load(winwid, target, LOAD_REASON_NAV, render, step,
+			nav_preload_dir);
 	return;
 }
 void slideshow_pause_toggle(winwidget w)
@@ -1455,6 +2072,8 @@ void feh_filelist_image_remove(winwidget winwid, char do_delete)
 		 * transient.  Refuse removals until the view has settled. */
 		if (feh_scan_pending() || winwid->load_job)
 			return;
+
+		slideshow_preload_cancel_internal();
 
 		doomed = current_file;
 		if (!doomed)

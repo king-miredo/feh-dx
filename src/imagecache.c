@@ -49,6 +49,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <string.h>
 
 #define DEFAULT_CACHE_MB 128
+#define DEFAULT_PREVIEW_CACHE_MB 16
+#define PREVIEW_MAX_DIM 256
 
 typedef struct cache_entry {
 	struct cache_entry *next;
@@ -67,25 +69,51 @@ static size_t cache_bytes = 0;
 static size_t cache_limit = 0;
 static int cache_ready = 0;
 
+typedef struct preview_entry {
+	struct preview_entry *next;
+	struct preview_entry *prev;
+	char *path;
+	Imlib_Image im;
+	size_t bytes;
+} preview_entry;
+
+static preview_entry *preview_head = NULL;
+static preview_entry *preview_tail = NULL;
+static size_t preview_bytes = 0;
+static size_t preview_limit = 0;
+
+static long cache_env_mb(const char *name, long fallback)
+{
+	const char *env = getenv(name);
+	char *end = NULL;
+	long parsed;
+
+	if (!env || !*env)
+		return fallback;
+	parsed = strtol(env, &end, 10);
+	if (!end || *end != '\0' || parsed < 0)
+		return fallback;
+	return parsed;
+}
+
 static void cache_init(void)
 {
-	long mb = DEFAULT_CACHE_MB;
-	const char *env;
+	long mb;
 
 	if (cache_ready)
 		return;
 	cache_ready = 1;
 
-	env = getenv("FEH_IMAGE_CACHE_MB");
-	if (env && *env) {
-		char *end = NULL;
-		long parsed = strtol(env, &end, 10);
-
-		if (end && *end == '\0' && parsed >= 0)
-			mb = parsed;
-	}
-
+	mb = cache_env_mb("FEH_IMAGE_CACHE_MB", DEFAULT_CACHE_MB);
 	cache_limit = (size_t) mb * 1024 * 1024;
+
+	/* Keep the preview cache off when the image cache is disabled. */
+	if (!cache_limit) {
+		preview_limit = 0;
+		return;
+	}
+	mb = cache_env_mb("FEH_PREVIEW_CACHE_MB", DEFAULT_PREVIEW_CACHE_MB);
+	preview_limit = (size_t) mb * 1024 * 1024;
 }
 
 static void cache_unlink_entry(cache_entry *entry)
@@ -162,6 +190,220 @@ static void cache_make_head(cache_entry *entry)
 	cache_bytes += entry->bytes;
 }
 
+static void preview_unlink_entry(preview_entry *entry)
+{
+	if (entry->prev)
+		entry->prev->next = entry->next;
+	else
+		preview_head = entry->next;
+	if (entry->next)
+		entry->next->prev = entry->prev;
+	else
+		preview_tail = entry->prev;
+
+	preview_bytes -= entry->bytes;
+	entry->next = NULL;
+	entry->prev = NULL;
+}
+
+static void preview_entry_free(preview_entry *entry, Imlib_Image restore)
+{
+	if (!entry)
+		return;
+
+	if (entry->im) {
+		imlib_context_set_image(entry->im);
+		imlib_free_image_and_decache();
+	}
+	free(entry->path);
+	free(entry);
+
+	if (restore)
+		imlib_context_set_image(restore);
+}
+
+static void preview_make_head(preview_entry *entry)
+{
+	if (entry == preview_head)
+		return;
+
+	preview_unlink_entry(entry);
+	entry->prev = NULL;
+	entry->next = preview_head;
+	if (preview_head)
+		preview_head->prev = entry;
+	preview_head = entry;
+	if (!preview_tail)
+		preview_tail = entry;
+
+	preview_bytes += entry->bytes;
+}
+
+static preview_entry *preview_find(const char *path)
+{
+	preview_entry *entry;
+
+	for (entry = preview_head; entry; entry = entry->next)
+		if (!strcmp(entry->path, path))
+			return entry;
+	return NULL;
+}
+
+static void preview_evict_to_fit(size_t wanted, Imlib_Image restore)
+{
+	while (preview_tail && preview_bytes + wanted > preview_limit) {
+		preview_entry *victim = preview_tail;
+
+		preview_unlink_entry(victim);
+		preview_entry_free(victim, restore);
+	}
+}
+
+static void preview_cache_reset(void)
+{
+	Imlib_Image restore = imlib_context_get_image();
+
+	while (preview_head) {
+		preview_entry *entry = preview_head;
+
+		preview_unlink_entry(entry);
+		preview_entry_free(entry, restore);
+	}
+	preview_bytes = 0;
+	preview_head = NULL;
+	preview_tail = NULL;
+}
+
+static void preview_cache_store(const char *path, Imlib_Image image,
+		int width, int height, int alpha)
+{
+	Imlib_Image restore;
+	Imlib_Image scaled;
+	preview_entry *entry;
+	size_t bytes;
+	int nw, nh;
+
+	if (!path || !image || !preview_limit || width <= 0 || height <= 0)
+		return;
+
+	if (width >= height) {
+		nw = PREVIEW_MAX_DIM;
+		nh = (int) (((double) height * PREVIEW_MAX_DIM) / width + 0.5);
+	} else {
+		nh = PREVIEW_MAX_DIM;
+		nw = (int) (((double) width * PREVIEW_MAX_DIM) / height + 0.5);
+	}
+	if (nw < 1)
+		nw = 1;
+	if (nh < 1)
+		nh = 1;
+	if (width <= PREVIEW_MAX_DIM && height <= PREVIEW_MAX_DIM) {
+		nw = width;
+		nh = height;
+	}
+
+	bytes = (size_t) nw * (size_t) nh * 4;
+	if (!bytes || bytes > preview_limit / 2)
+		return;
+
+	restore = imlib_context_get_image();
+
+	entry = preview_find(path);
+	if (entry) {
+		preview_unlink_entry(entry);
+		preview_entry_free(entry, restore);
+	}
+
+	preview_evict_to_fit(bytes, restore);
+
+	scaled = gib_imlib_create_cropped_scaled_image(image, 0, 0, width,
+			height, nw, nh, 1);
+	if (!scaled) {
+		if (restore)
+			imlib_context_set_image(restore);
+		return;
+	}
+
+	imlib_context_set_image(scaled);
+	imlib_image_set_has_alpha(alpha);
+
+	entry = calloc(1, sizeof(*entry));
+	if (!entry) {
+		imlib_free_image_and_decache();
+		if (restore)
+			imlib_context_set_image(restore);
+		return;
+	}
+
+	entry->path = estrdup((char *) path);
+	entry->im = scaled;
+	entry->bytes = bytes;
+
+	entry->next = preview_head;
+	if (preview_head)
+		preview_head->prev = entry;
+	preview_head = entry;
+	if (!preview_tail)
+		preview_tail = entry;
+
+	preview_bytes += bytes;
+
+	if (restore)
+		imlib_context_set_image(restore);
+}
+
+static void preview_cache_drop(const char *path)
+{
+	Imlib_Image restore;
+	preview_entry *entry;
+
+	if (!path)
+		return;
+	entry = preview_find(path);
+	if (!entry)
+		return;
+
+	restore = imlib_context_get_image();
+	preview_unlink_entry(entry);
+	preview_entry_free(entry, restore);
+}
+
+Imlib_Image feh_preview_cache_get(const char *path)
+{
+	Imlib_Image restore;
+	Imlib_Image image;
+	preview_entry *entry;
+	int alpha;
+
+	if (!path)
+		return NULL;
+
+	cache_init();
+	if (!preview_limit)
+		return NULL;
+
+	entry = preview_find(path);
+	if (!entry)
+		return NULL;
+
+	restore = imlib_context_get_image();
+	imlib_context_set_image(entry->im);
+	alpha = imlib_image_has_alpha();
+	image = imlib_clone_image();
+	if (image) {
+		imlib_context_set_image(image);
+		imlib_image_set_has_alpha(alpha);
+	}
+	if (restore)
+		imlib_context_set_image(restore);
+
+	if (!image)
+		return NULL;
+
+	preview_make_head(entry);
+	return image;
+}
+
 void feh_image_cache_reset(void)
 {
 	Imlib_Image restore = imlib_context_get_image();
@@ -178,6 +420,8 @@ void feh_image_cache_reset(void)
 	cache_bytes = 0;
 	cache_head = NULL;
 	cache_tail = NULL;
+
+	preview_cache_reset();
 }
 
 size_t feh_image_cache_size(void)
@@ -300,6 +544,10 @@ void feh_image_cache_put(const char *path, Imlib_Image image
 		format = estrdup((char *) fmt);
 	bytes = (size_t) width * (size_t) height * 4;
 
+	/* Keep a small preview even when the full image is too large for the
+	 * main cache or gets evicted later. */
+	preview_cache_store(path, image, width, height, alpha);
+
 	/* Do not let a single huge image evict everything else. */
 	if (width <= 0 || height <= 0 || bytes == 0 || bytes > cache_limit / 2) {
 		free(format);
@@ -360,6 +608,18 @@ void feh_image_cache_put(const char *path, Imlib_Image image
 		imlib_context_set_image(restore);
 }
 
+int feh_image_cache_has(const char *path)
+{
+	if (!path)
+		return 0;
+
+	cache_init();
+	if (!cache_limit)
+		return 0;
+
+	return cache_find(path) != NULL;
+}
+
 void feh_image_cache_drop(const char *path)
 {
 	Imlib_Image restore;
@@ -376,4 +636,6 @@ void feh_image_cache_drop(const char *path)
 	restore = imlib_context_get_image();
 	cache_unlink_entry(entry);
 	cache_entry_free(entry, restore);
+
+	preview_cache_drop(path);
 }

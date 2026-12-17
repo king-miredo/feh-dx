@@ -872,6 +872,7 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		 * longer reshuffles, so this is the explicit way to do it. */
 		if (winwid->type == WIN_TYPE_SLIDESHOW && filelist_len > 1
 				&& winwid->file && winwid->file->data) {
+			slideshow_preload_cancel();
 			filelist = gib_list_randomize(filelist);
 			filelist_len = gib_list_length(filelist);
 			current_file = gib_list_find_by_data(filelist,
@@ -879,8 +880,10 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 
 			if (opt.jump_on_resort)
 				slideshow_change_image(winwid, SLIDE_FIRST, 1);
-			else
+			else {
 				winwidget_render_image(winwid, 0, 0);
+				slideshow_preload_refresh(winwid);
+			}
 		}
 	}
 	else if (feh_is_kp(EVENT_toggle_caption, state, keysym, button)) {

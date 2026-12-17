@@ -1512,36 +1512,52 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 			feh_filelist_image_remove(m->fehwin, 1);
 			break;
 		case CB_SORT_FILENAME:
+			slideshow_preload_cancel();
 			filelist = gib_list_sort(filelist, feh_cmp_filename);
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
+			} else if (m->fehwin) {
+				slideshow_preload_refresh(m->fehwin);
 			}
 			break;
 		case CB_SORT_IMAGENAME:
+			slideshow_preload_cancel();
 			filelist = gib_list_sort(filelist, feh_cmp_name);
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
+			} else if (m->fehwin) {
+				slideshow_preload_refresh(m->fehwin);
 			}
 			break;
 		case CB_SORT_DIRNAME:
+			slideshow_preload_cancel();
 			filelist = gib_list_sort(filelist, feh_cmp_dirname);
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
+			} else if (m->fehwin) {
+				slideshow_preload_refresh(m->fehwin);
 			}
 			break;
 		case CB_SORT_MTIME:
+			slideshow_preload_cancel();
 			filelist = gib_list_sort(filelist, feh_cmp_mtime);
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
+			} else if (m->fehwin) {
+				slideshow_preload_refresh(m->fehwin);
 			}
 			break;
 		case CB_SORT_FILESIZE:
+			slideshow_preload_cancel();
 			filelist = gib_list_sort(filelist, feh_cmp_size);
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
+			} else if (m->fehwin) {
+				slideshow_preload_refresh(m->fehwin);
 			}
 			break;
 		case CB_SORT_RANDOMIZE:
+			slideshow_preload_cancel();
 			filelist = gib_list_randomize(filelist);
 			filelist_len = gib_list_length(filelist);
 			if (m->fehwin && m->fehwin->file
@@ -1552,6 +1568,7 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
 			} else if (m->fehwin) {
 				winwidget_render_image(m->fehwin, 0, 0);
+				slideshow_preload_refresh(m->fehwin);
 			}
 			break;
 		case CB_FIT:

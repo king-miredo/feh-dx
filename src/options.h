@@ -74,6 +74,7 @@ struct __fehoptions {
 	unsigned char list;
 	unsigned char quiet;
 	unsigned char preload;
+	unsigned char preload_next;
 	unsigned char loadables;
 	unsigned char unloadables;
 	unsigned char reverse;
@@ -272,6 +273,8 @@ OPTION_no_conversion_cache,
 OPTION_window_id,
 OPTION_menu_keys,
 OPTION_no_menu_keys,
+OPTION_preload_next,
+OPTION_no_preload_next,
 };
 
 //typedef enum __fehoption fehoption;

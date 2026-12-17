@@ -218,7 +218,8 @@ int feh_main_iteration(int block)
 	 * the viewer keeps updating (and eventually finalizes) even when paused. */
 	if (ft && (((opt.mode == MODE_NORMAL) && !opt.paused)
 				|| feh_load_job_active()
-				|| (ft->name && !strcmp(ft->name, "SCAN_POLL")))) {
+				|| (ft->name && (!strcmp(ft->name, "SCAN_POLL")
+					|| !strcmp(ft->name, "PRELOAD_START"))))) {
 		int timer_is_earliest = 1;
 		double wait_time;
 

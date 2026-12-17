@@ -31,6 +31,8 @@ OPTIONS
                            never expand a single file)
  -p, --preload             Remove unloadable files from the internal filelist
                            before attempting to display anything
+     --preload-next        Decode the next image in the background (default)
+     --no-preload-next     Disable background preloading of the next image
  -., --scale-down          Automatically scale down images to fit screen size
  -F, --fullscreen          Make the window full screen
  -Z, --auto-zoom           Zoom picture to screen size in fullscreen/geom mode

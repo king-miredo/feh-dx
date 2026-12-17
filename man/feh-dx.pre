@@ -134,7 +134,10 @@ screen, so a large or remote directory listing cannot slow down the first
 image.  While that scan runs, the window title keeps the file name and appends
 the scan state.
 Loading and decoding progress is shown in the window title and as an overlay on
-the image.  Navigating to another image abandons the pending load; the
+the image.  Navigating to another image abandons the pending load after a
+short grace period (50 ms), so a quick load can still flash by during key
+repeat.  The title and status show the filelist position, and files whose
+loads were skipped are named in the status and counted in the title; the
 .Aq escape
 key is not used for cancelling loads.
 Decoded images are kept in a small in-memory cache (128 MiB by default), so
@@ -143,7 +146,14 @@ it again.  The cache size can be changed with the
 .Qq FEH_IMAGE_CACHE_MB
 environment variable;
 .Qq 0
-disables it.
+disables it.  A small downscaled preview of every cached image is kept in a
+separate cache (16 MiB by default, controlled by
+.Qq FEH_PREVIEW_CACHE_MB )
+and shown as a placeholder while the full image loads.  In slideshow mode, the next image in the current viewing
+direction is decoded in the background and placed in this cache, so advancing
+through the filelist is usually immediate.  See
+.Cm \-\-no\-preload\-next
+to disable this.
 The initial window size can be changed with
 .Qq FEH_WINDOW_PERCENT
 (1-100, default 75); set
@@ -829,6 +839,17 @@ This also analyses the images to get data for use in sorting, such as pixel
 size, type etc.
 A preload run will be automatically performed if you specify one of these
 sort modes.
+.
+.It Cm \-\-preload\-next , \-\-no\-preload\-next
+.
+In slideshow mode, decode the next image in the current viewing direction in
+the background after an image is displayed, storing the result in the decoded
+image cache.
+After moving backwards, the previous image is preloaded instead.
+Preloading is skipped when the decoded image cache is disabled.
+Enabled by default; use
+.Cm \-\-no\-preload\-next
+to disable it.
 .
 .It Cm \-q , \-\-quiet
 .
