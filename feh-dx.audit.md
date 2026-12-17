@@ -83,8 +83,22 @@ user, then recorded here with its decision and fix status.
 - Still open: high framerate GIF slowdown at large zoom, and the `--zoom
   PERCENT` behavior question from batch 1.
 
+## Batch 5: scrolling thumbnail grid
+
+| # | Finding | Decision | Status |
+|---|---------|----------|--------|
+| 1 | `--thumbnails` built one huge contact sheet and failed on recursive folders | Replace with responsive vertical scrolling grid of visible tiles; background decode/cache jobs | Fixed (code and build; live check pending) |
+| 2 | Grid keys, mouse selection, and viewer linkage were fixed to old sheet behavior | Add configurable grid actions, click/double-click/right-click rules, linked slideshow viewer, and grid/viewer swap | Fixed (code and build; live check pending) |
+| 3 | Grid menu and rescan used old sheet actions | Rebuild grid File menu; background rescan keeps selection and shows status; single-file `-t` expands its folder | Fixed |
+| 4 | `-t` overwrote earlier `--index-info`, and grid-related flags mixed index/montage behavior | Preserve earlier `--index-info`; keep grid default `%n`; limit width/height/output to index/montage; accept but ignore `--thumb-redraw` for grid | Fixed |
+
+### Notes from batch 5
+
+- Kept `--index` and `--montage` unchanged.
+- Grid cache stays off by default and `-P` enables it (up to 1024 px).
+- Grid does not auto-refresh on file changes; the linked viewer keeps inotify reload.
+
 ## Next review areas
 
 - High framerate GIF playback slowdown at large zoom (needs profiling).
 - `--zoom PERCENT` behavior (open from batch 1).
-- `--thumbnails` on recursive folders (see `TODO.txt`).

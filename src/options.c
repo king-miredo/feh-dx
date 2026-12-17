@@ -694,7 +694,8 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 			break;
 		case OPTION_index:
 			opt.index = 1;
-			opt.index_info = estrdup("%n");
+			if (!opt.index_info)
+				opt.index_info = estrdup("%n");
 			break;
 		case OPTION_output_dir:
 			opt.output_dir = estrdup(optarg);
@@ -736,7 +737,8 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 			break;
 		case OPTION_thumbnails:
 			opt.thumbs = 1;
-			opt.index_info = estrdup("%n");
+			if (!opt.index_info)
+				opt.index_info = estrdup("%n");
 			break;
 		case OPTION_unloadable:
 			opt.unloadables = 1;
@@ -970,10 +972,10 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 	 * before doing anything, so they stay synchronous.
 	 */
 	int defer = finalrun && opt.display
-		&& !opt.multiwindow && !opt.index && !opt.thumbs
+		&& !opt.multiwindow && !opt.index
 		&& !opt.list && !opt.customlist
 		&& !opt.loadables && !opt.unloadables
-		&& !opt.bgmode && !opt.output && !opt.filelistfile
+		&& !opt.bgmode && (!opt.output || opt.thumbs) && !opt.filelistfile
 		&& !opt.preload
 		/* Metadata sorts need the complete, stat'ed list up front. */
 		&& (opt.sort < SORT_SIZE);
@@ -989,8 +991,8 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 				&& !opt.no_dir_expand
 				&& !opt.list && !opt.customlist
 				&& !opt.loadables && !opt.unloadables
-				&& !opt.index && !opt.thumbs
-				&& !opt.montage && !opt.output && !opt.output_dir
+				&& !opt.index
+				&& !opt.montage && (!opt.output || opt.thumbs) && !opt.output_dir
 				&& !has_action
 				&& (argc - optind == 1) && !path_is_url(argv[optind])
 				&& !(argv[optind][0] == '-' && argv[optind][1] == '\0')) {
@@ -1034,7 +1036,7 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 			}
 		}
 		while (optind < argc) {
-			if (opt.reload)
+			if (opt.reload || opt.thumbs)
 				original_file_items = gib_list_add_front(original_file_items, estrdup(argv[optind]));
 			/* If recursive is NOT set, but the only argument is a directory
 			   name, we grab all the files in there, but not subdirs */

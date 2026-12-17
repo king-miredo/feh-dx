@@ -144,6 +144,8 @@ static int feh_timer_should_run(void)
 			continue;
 		if (!strcmp(ft->name, "SCAN_POLL")
 				|| !strcmp(ft->name, "RELOAD_SCAN_POLL")
+				|| !strcmp(ft->name, "GRID_SCAN_POLL")
+				|| !strcmp(ft->name, "GRID_TILE_POLL")
 				|| !strcmp(ft->name, "PRELOAD_START")
 				|| !strcmp(ft->name, "PRELOAD_POLL")
 				|| !strcmp(ft->name, "LOAD_ORPHAN_REAP"))

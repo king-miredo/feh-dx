@@ -321,6 +321,12 @@ static void slideshow_add_timers(winwidget w)
 	return;
 }
 
+static int slideshow_is_thumb_viewer(winwidget w)
+{
+	return w && (w->thumb_viewer
+			|| w->type == WIN_TYPE_THUMBNAIL_VIEWER);
+}
+
 static void slideshow_update_load_status(winwidget w, int force)
 {
 	load_job *job;
@@ -409,10 +415,12 @@ static void slideshow_update_load_status(winwidget w, int force)
 		? gib_list_find_by_data(filelist, node->data) : NULL;
 	{
 		char *base_title = NULL;
+		char *title_fmt = (slideshow_is_thumb_viewer(w)
+				&& opt.thumb_title) ? opt.thumb_title : opt.title;
 
 		if (node && node->data && pos_node == node) {
-			if (opt.title && strcmp(opt.title, default_title) != 0) {
-				base_title = feh_printf(opt.title, FEH_FILE(node->data), w, 0);
+			if (title_fmt && strcmp(title_fmt, default_title) != 0) {
+				base_title = feh_printf(title_fmt, FEH_FILE(node->data), w, 0);
 			} else {
 				char tmp[PATH_MAX + 64];
 
@@ -422,8 +430,8 @@ static void slideshow_update_load_status(winwidget w, int force)
 				base_title = estrdup(tmp);
 			}
 		} else if (node && node->data) {
-			if (opt.title && strcmp(opt.title, default_title) != 0) {
-				base_title = feh_printf(opt.title, FEH_FILE(node->data), w, 0);
+			if (title_fmt && strcmp(title_fmt, default_title) != 0) {
+				base_title = feh_printf(title_fmt, FEH_FILE(node->data), w, 0);
 			} else {
 				char tmp[PATH_MAX + 64];
 
@@ -495,7 +503,7 @@ static void slideshow_preload_schedule(winwidget w, gib_list * from, int dir)
 
 	if (!opt.preload_next || !opt.slideshow || opt.mode != MODE_NORMAL)
 		return;
-	if (!w || w->type != WIN_TYPE_SLIDESHOW || w->load_job)
+	if (!w || w->type != WIN_TYPE_SLIDESHOW || w->load_job || !w->visible)
 		return;
 	if (feh_scan_pending() || filelist_len < 2 || !from || !from->data)
 		return;
@@ -663,6 +671,7 @@ static void slideshow_start_load_full(winwidget w, gib_list * node,
 	if (!w || !node || !node->data)
 		return;
 
+	feh_thumbnail_viewer_changed(w, node);
 	slideshow_cancel_load();
 
 	/* A still-running preload of the requested target can be handed over to
@@ -899,6 +908,12 @@ static void slideshow_install(winwidget w, gib_list * node, Imlib_Image im,
 	current_file = node;
 	w->im_w = gib_imlib_image_get_width(w->im);
 	w->im_h = gib_imlib_image_get_height(w->im);
+
+#ifdef HAVE_INOTIFY
+	winwidget_inotify_remove(w);
+	if (w->visible)
+		winwidget_inotify_add(w, file);
+#endif
 
 	slideshow_set_file_info(file, w->im);
 
@@ -1323,6 +1338,7 @@ static void cb_scan_complete(winwidget w)
 		winwidget_set_status(w, NULL);
 		slideshow_add_timers(w);
 		slideshow_preload_schedule(w, target, FORWARD);
+		feh_thumbnail_viewer_scan_ready(w, target);
 		return;
 	}
 
@@ -1341,6 +1357,7 @@ static void cb_scan_complete(winwidget w)
 
 	slideshow_start_load(w, target, LOAD_REASON_INITIAL, 1, FORWARD,
 			FORWARD);
+	feh_thumbnail_viewer_scan_ready(w, target);
 }
 
 static void cb_scan_poll(void *data)
@@ -1412,7 +1429,9 @@ static void cb_scan_poll(void *data)
 				 * during a single-file scan, so the position
 				 * would read 0 of 0.  Drop it from the default
 				 * template until the list exists. */
-				if (!position && opt.title
+				if (slideshow_is_thumb_viewer(w) && opt.thumb_title)
+					base_title = feh_printf(opt.thumb_title, cur, w, 0);
+				else if (!position && opt.title
 						&& !strcmp(opt.title,
 							PACKAGE " [%u of %l] - %f"))
 					base_title = feh_printf(PACKAGE " - %f",
@@ -2299,6 +2318,7 @@ void feh_filelist_image_remove(winwidget winwid, char do_delete)
 			filelist = feh_file_rm_and_free(filelist, doomed);
 		else
 			filelist = feh_file_remove_from_list(filelist, doomed);
+		feh_thumbnail_viewer_file_removed(winwid);
 		if (!filelist) {
 			/* No more images. Game over ;-) */
 			winwidget_destroy(winwid);

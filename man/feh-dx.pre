@@ -354,6 +354,8 @@ option.
 .Pp
 .
 Automatic reload is not supported in montage, index, or thumbnail mode.
+A viewer window opened from the thumbnail grid keeps auto-reload support
+while it is visible.
 .
 .It Cm \-\-auto\-rotate
 .
@@ -414,7 +416,7 @@ Thumbnails are saved in
 which defaults to
 .Pa \[ti]/.cache/thumbnails .
 Note that thumbnails are only cached if the configured thumbnail size does
-not exceed 256x256 pixels.
+not exceed 1024 pixels.
 .
 .It Cm \-K , \-\-caption\-path Ar path
 .
@@ -587,8 +589,7 @@ of 100, in which case images will always be shown at 100% zoom.
 .
 When combined with
 .Cm \-\-thumbnails ,
-this option only affects images opened from the thumbnail overview.
-The thumbnail list itself will still be windowed.
+this option applies to both the thumbnail grid and its viewer.
 .
 .It Cm \-g , \-\-geometry Ar width Cm x Ar height | Cm + Ar x Cm + Ar y | Ar width Cm x Ar height Cm + Ar x Cm + Ar y
 .
@@ -1098,30 +1099,78 @@ theme.
 .
 .It Cm \-t , \-\-thumbnails
 .
-Same as Index mode, but the thumbnails are clickable image launchers.
-Note that
-.Cm \-\-fullscreen
+Show the image list as a responsive, vertically scrolling thumbnail grid.
+The grid opens at 75% of the active screen by default and honors
+.Cm \-\-geometry
 and
+.Cm \-\-fullscreen .
+Columns reflow when the window is resized; only visible tiles are drawn.
+Thumbnails default to 60 pixels, and
+.Cm \-\-index\-info
+labels default to
+.Qq %n .
+.
+.Pp
+.
+Left click selects a tile; double-click or
+.Aq Return
+opens the selected image in a linked viewer.
+Right click selects the tile under the pointer and opens the grid menu
+(an empty-area click keeps the current selection).
+The mouse wheel scrolls vertically; hover does nothing.
+The viewer and grid share one filelist.
+Closing one window reveals the other if it exists.
+Use
+.Cm grid_*
+keys to move and open tiles,
+.Cm toggle_thumbnails
+(default: t)
+to swap between grid and viewer,
+.Cm r
+or the menu to rescan the folder,
+and Delete / Ctrl+Delete to remove or delete the selected image.
+When
+.Cm \-\-action
+is set, opening a tile runs action 0 instead of the viewer.
+.
+.Pp
+.
+Thumbnail caching is off by default;
+.Cm \-P
+enables it.
+The grid honors
+.Cm \-y , \-E , \-X , \-s , \-a ,
+font,
+.Cm \-\-index\-info ,
+and
+.Cm \-\-start\-at .
+.Cm \-\-limit\-width , \-\-limit\-height , \-\-output ,
+and
+.Cm \-\-output\-only
+apply only to index and montage mode.
+.Cm \-\-thumb\-redraw
+is accepted but ignored by the grid, and
 .Cm \-\-scale\-down
-do not affect the thumbnail window.
-They do, however, work for image windows launched from thumbnail mode.
-Also supports
-.Sx INDEX AND THUMBNAIL MODE OPTIONS
-as well as
-.Sx MONTAGE MODE OPTIONS .
+is not relevant to it.
+.
+.Pp
+.
+The grid does not refresh automatically when files change;
+the linked viewer keeps inotify reload.
 .
 .It Cm \-\[ti] , \-\-thumb\-title Ar string
 .
 Set
 .Ar title
-for windows opened from thumbnail mode.
+for viewer windows opened from the thumbnail grid.
 See also
 .Sx FORMAT SPECIFIERS .
 .
 .It Cm \-\[ha] , \-\-title Ar title
 .
 Set window title.
-Applies to all windows except those opened from thumbnail mode.
+Applies to all windows except the thumbnail grid and viewer windows
+opened from it.
 See
 .Sx FORMAT SPECIFIERS .
 .
@@ -1320,11 +1369,15 @@ Set thumbnail width.
 .
 .Sh INDEX AND THUMBNAIL MODE OPTIONS
 .
-In addition to
-.Sx MONTAGE MODE OPTIONS
-.Cm \-\-alpha , \-\-bg , \-\-limit\-height , \-\-limit\-width , \-\-output , \-\-output\-only ,
-.Cm \-\-thumb\-height , \-\-thumb\-width ,
-the following options can be used.
+The scrolling thumbnail grid uses
+.Cm \-a , \-X , \-s , \-y , \-E ,
+and font from
+.Sx MONTAGE MODE OPTIONS ;
+.Cm \-W , \-H , \-b , \-o ,
+and
+.Cm \-O
+apply only to index and montage mode.
+The following options can also be used.
 .
 .Bl -tag -width indent
 .
@@ -1332,14 +1385,16 @@ the following options can be used.
 .
 Show image information based on
 .Ar format
-below thumbnails in index / thumbnail mode.
+below thumbnails in index mode and below grid tiles.
+The grid default is
+.Qq %n .
 See
 .Sx FORMAT SPECIFIERS .
 May contain newlines.
 .
 Use
 .Qq \-\-index\-info ''
-to display thumbnails without any info text
+to display thumbnails without any info text.
 .
 .Pp
 .
@@ -1353,6 +1408,7 @@ window becomes visible.
 Use
 .Cm \-\-preload
 to get a progress bar.
+In the grid, image-related formats are read per visible tile.
 .
 .It Cm \-@ , \-\-title\-font Ar font
 .
@@ -1361,16 +1417,9 @@ be printed.
 .
 .It Cm \-J , \-\-thumb\-redraw Ar n
 .
-Redraw thumbnail window every
-.Ar n
-images while generating thumbnails.
-Redrawing takes quite long, so the default is 10.
-Set
-.Ar n No = 1
-to update the thumbnail window immediately.
-With
-.Ar n No = 0 ,
-there will only be one redraw once all thumbnails are loaded.
+Accepted for compatibility.
+The scrolling thumbnail grid ignores this option because it draws tiles
+at their final size and only when visible.
 .
 .El
 .
@@ -1848,6 +1897,49 @@ Toggle fullscreen
 .
 Enable/Disable automatic window resize when changing images.
 .
+.It t Bq toggle_thumbnails
+.
+In the thumbnail grid, hide it and show the viewer for the selected image.
+In a viewer opened from the grid, hide it and show the grid.
+.
+.It Ao Left Ac Bq grid_left
+.
+Select the previous tile in the thumbnail grid.
+.
+.It Ao Right Ac Bq grid_right
+.
+Select the next tile in the thumbnail grid.
+.
+.It Ao Up Ac Bq grid_up
+.
+Select the tile above in the thumbnail grid.
+.
+.It Ao Down Ac Bq grid_down
+.
+Select the tile below in the thumbnail grid.
+.
+.It Ao Page_Up Ac Bq grid_page_up
+.
+Move up through the thumbnail grid by one page.
+.
+.It Ao Page_Down Ac Bq grid_page_down
+.
+Move down through the thumbnail grid by one page.
+.
+.It Ao Home Ac Bq grid_first
+.
+Select the first tile in the thumbnail grid.
+.
+.It Ao End Ac Bq grid_last
+.
+Select the last tile in the thumbnail grid.
+.
+.It Ao Return Ac , Ao KP_Enter Ac Bq grid_open
+.
+Open the selected tile in the viewer (or run action 0 when
+.Cm \-\-action
+is set).
+.
 .It h Bq toggle_pause
 .
 Pause/Continue the slideshow.
@@ -1903,7 +1995,8 @@ Quit
 .It r Bq reload_image
 .
 Reload current image.
-Useful for webcams
+In the thumbnail grid, rescan the folder.
+Useful for webcams.
 .
 .It Ao Ctrl+r Ac Bq randomize
 .
@@ -2294,6 +2387,13 @@ Hold Ctrl and use the scroll wheel to switch to previous/next image.
 .
 .Pp
 .
+In the thumbnail grid, mouse button 1 selects a tile and a double-click opens it.
+Mouse button 3 selects the tile under the pointer and opens the grid menu;
+right-clicking empty space opens the menu for the current selection.
+The scroll wheel scrolls the grid vertically.
+.
+.Pp
+.
 Ctrl+Button 1 blurs or sharpens the image
 .Pq drag left to blur, right to sharpen ;
 Ctrl+Button 2 rotates the image around the center point.
@@ -2371,11 +2471,11 @@ will come before
 .Qq foo 2.jpg .
 In this case, they are instead ordered as a human would expect.
 .
-.It feh \-t \-Sfilename \-E 128 \-y 128 \-W 1024 \[ti]/Pictures
+.It feh \-t \-Sfilename \-E 128 \-y 128 \[ti]/Pictures
 .
-Show 128x128 pixel thumbnails, limit window width to 1024 pixels.
+Show 128x128 pixel thumbnails in a scrolling grid.
 .
-.It feh \-t \-Sfilename \-E 128 \-y 128 \-W 1024 \-P \-C /usr/share/fonts/truetype/ttf\-dejavu/ \-e DejaVuSans/8 \[ti]/Pictures
+.It feh \-t \-Sfilename \-E 128 \-y 128 \-P \-C /usr/share/fonts/truetype/ttf\-dejavu/ \-e DejaVuSans/8 \[ti]/Pictures
 .
 Same as above, but enable thumbnail caching and use a smaller font.
 .

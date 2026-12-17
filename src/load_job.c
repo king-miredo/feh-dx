@@ -33,6 +33,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "options.h"
 #include "signals.h"
 #include "timers.h"
+#include "thumbnail.h"
 #include "winwidget.h"
 
 #include <fcntl.h>
@@ -92,6 +93,9 @@ struct __load_job {
 
 	int want_anim;
 	int quiet;
+	int is_thumb;
+	int thumb_w;
+	int thumb_h;
 	int state;
 	int cancelled;
 	int killed;
@@ -396,6 +400,71 @@ static void child_fail(int fd, struct load_result_msg *result, int status,
 	_exit(0);
 }
 
+static void child_scale_thumb(load_job * job, Imlib_Image * image)
+{
+	Imlib_Image src = *image;
+	Imlib_Image scaled;
+	int iw, ih, tw, th;
+	double ratio;
+
+	if (!src || !job->is_thumb)
+		return;
+	imlib_context_set_image(src);
+	iw = imlib_image_get_width();
+	ih = imlib_image_get_height();
+	if (iw <= 0 || ih <= 0)
+		return;
+
+	if (opt.aspect) {
+		ratio = (double) job->thumb_w / (double) iw;
+		if ((double) job->thumb_h / (double) ih < ratio)
+			ratio = (double) job->thumb_h / (double) ih;
+		if (!opt.stretch && ratio > 1.0)
+			ratio = 1.0;
+		tw = (int) (iw * ratio + 0.5);
+		th = (int) (ih * ratio + 0.5);
+	} else {
+		tw = job->thumb_w;
+		th = job->thumb_h;
+		if (!opt.stretch) {
+			if (tw > iw)
+				tw = iw;
+			if (th > ih)
+				th = ih;
+		}
+	}
+	if (tw < 1)
+		tw = 1;
+	if (th < 1)
+		th = 1;
+	if (tw == iw && th == ih) {
+		if (opt.alpha) {
+			DATA8 atab[256];
+			imlib_context_set_image(src);
+			gib_imlib_image_set_has_alpha(src, 1);
+			memset(atab, opt.alpha_level, sizeof(atab));
+			gib_imlib_apply_color_modifier_to_rectangle(src, 0, 0,
+					iw, ih, NULL, NULL, NULL, atab);
+		}
+		return;
+	}
+
+	scaled = gib_imlib_create_cropped_scaled_image(src, 0, 0, iw, ih,
+			tw, th, 1);
+	if (!scaled)
+		return;
+	if (opt.alpha) {
+		DATA8 atab[256];
+		imlib_context_set_image(scaled);
+		gib_imlib_image_set_has_alpha(scaled, 1);
+		memset(atab, opt.alpha_level, sizeof(atab));
+		gib_imlib_apply_color_modifier_to_rectangle(scaled, 0, 0, tw, th,
+				NULL, NULL, NULL, atab);
+	}
+	gib_imlib_free_image_and_decache(src);
+	*image = scaled;
+}
+
 static void child_serialize(load_job * job, Imlib_Image image
 #ifdef IMLIB_IMAGE_ANIMATED
 		, feh_anim * anim
@@ -506,9 +575,10 @@ static void child_main(load_job * job)
 #ifdef IMLIB_IMAGE_ANIMATED
 	feh_anim *anim = NULL;
 #endif
-	unsigned char *file_data;
+	unsigned char *file_data = NULL;
 	size_t file_data_len = 0;
 	int ok;
+	int cache_hit = 0;
 
 	/* Drop inherited temporary-file state before installing the cleanup
 	 * handler, so a stray SIGTERM cannot unlink a parent conversion cache
@@ -534,10 +604,6 @@ static void child_main(load_job * job)
 	if (job->quiet)
 		opt.quiet = 1;
 
-	file_data = child_read_file(job->file->filename, &file_data_len);
-	if (file_data)
-		feh_load_image_set_memory(file_data, file_data_len);
-
 	ctx = imlib_context_new();
 	if (ctx)
 		imlib_context_push(ctx);
@@ -545,15 +611,24 @@ static void child_main(load_job * job)
 	imlib_context_set_progress_function(child_progress_cb);
 	imlib_context_set_progress_granularity(1);
 
+	if (job->is_thumb && opt.cache_thumbnails &&
+			feh_thumbnail_cache_read(job->file, &image, NULL, NULL)) {
+		ok = (image != NULL);
+		cache_hit = 1;
+	} else {
+		file_data = child_read_file(job->file->filename, &file_data_len);
+		if (file_data)
+			feh_load_image_set_memory(file_data, file_data_len);
 #ifdef IMLIB_IMAGE_ANIMATED
-	if (job->want_anim)
-		ok = feh_load_image_anim(&image, job->file, &anim);
-	else
-		ok = feh_load_image(&image, job->file);
+		if (job->want_anim)
+			ok = feh_load_image_anim(&image, job->file, &anim);
+		else
+			ok = feh_load_image(&image, job->file);
 #else
-	(void) job->want_anim;
-	ok = feh_load_image(&image, job->file);
+		(void) job->want_anim;
+		ok = feh_load_image(&image, job->file);
 #endif
+	}
 
 	imlib_context_set_progress_function(NULL);
 
@@ -565,6 +640,17 @@ static void child_main(load_job * job)
 	if (!ok || !image) {
 		memset(&job->result, 0, sizeof(job->result));
 		child_fail(job->res_fd, &job->result, 1, "could not load image");
+	}
+
+	if (job->is_thumb) {
+		if (!cache_hit && opt.cache_thumbnails) {
+			int ow, oh;
+			imlib_context_set_image(image);
+			ow = imlib_image_get_width();
+			oh = imlib_image_get_height();
+			feh_thumbnail_cache_save(job->file, image, ow, oh);
+		}
+		child_scale_thumb(job, &image);
 	}
 
 #ifdef IMLIB_IMAGE_ANIMATED
@@ -595,7 +681,8 @@ static void child_main(load_job * job)
 	_exit(0);
 }
 
-load_job *load_job_start(feh_file * file, int want_anim, int quiet)
+static load_job *load_job_start_full(feh_file * file, int want_anim, int quiet,
+		int is_thumb, int thumb_w, int thumb_h)
 {
 	load_job *job;
 	int prog_pipe[2];
@@ -632,6 +719,9 @@ load_job *load_job_start(feh_file * file, int want_anim, int quiet)
 	job->name = estrdup(file->name);
 	job->want_anim = want_anim;
 	job->quiet = quiet;
+	job->is_thumb = is_thumb;
+	job->thumb_w = thumb_w > 0 ? thumb_w : 1;
+	job->thumb_h = thumb_h > 0 ? thumb_h : 1;
 	job->state = LOAD_JOB_RUNNING;
 	job->started = job_now();
 
@@ -676,6 +766,16 @@ fail:
 		free(job);
 	}
 	return NULL;
+}
+
+load_job *load_job_start(feh_file * file, int want_anim, int quiet)
+{
+	return load_job_start_full(file, want_anim, quiet, 0, 0, 0);
+}
+
+load_job *load_job_start_thumb(feh_file * file, int max_w, int max_h)
+{
+	return load_job_start_full(file, 0, 1, 1, max_w, max_h);
 }
 
 static void job_drain_progress(load_job * job)

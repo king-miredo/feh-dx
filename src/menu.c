@@ -71,6 +71,8 @@ enum {
 	CB_BG_SCALED_NOFILE,
 	CB_BG_CENTERED_NOFILE,
 	CB_BG_FILLED_NOFILE,
+	CB_VIEW_IMAGE,
+	CB_TOGGLE_THUMBNAILS,
 	CB_SORT_FILENAME,
 	CB_SORT_IMAGENAME,
 	CB_SORT_DIRNAME,
@@ -529,7 +531,7 @@ void feh_menu_hide(feh_menu * m, int func_free)
 	if (m == menu_root) {
 		if (menu_cover) {
 			D(("DESTROYING menu cover\n"));
-			if (m->fehwin)
+			if (m->fehwin && m->fehwin->visible)
 				XSetInputFocus(disp, m->fehwin->win, RevertToPointerRoot, CurrentTime);
 			XDestroyWindow(disp, menu_cover);
 			menu_cover = 0;
@@ -670,6 +672,10 @@ static int feh_menu_item_key_event(feh_menu_item *i)
 			return EVENT_next_img;
 		case CB_SLIDE_PREV:
 			return EVENT_prev_img;
+		case CB_VIEW_IMAGE:
+			return EVENT_grid_open;
+		case CB_TOGGLE_THUMBNAILS:
+			return EVENT_toggle_thumbnails;
 		case CB_SORT_RANDOMIZE:
 			return EVENT_randomize;
 		default:
@@ -1057,6 +1063,8 @@ void feh_menu_init_main(void)
 	feh_menu_add_entry(m, "Reset", NULL, CB_RESET, 0, NULL);
 	feh_menu_add_entry(m, "Resize Window", NULL, CB_FIT, 0, NULL);
 	feh_menu_add_entry(m, "Reload", NULL, CB_RELOAD, 0, NULL);
+	if (opt.thumbs)
+		feh_menu_add_entry(m, "Thumbnails", NULL, CB_TOGGLE_THUMBNAILS, 0, NULL);
 	feh_menu_add_entry(m, "Save Image", NULL, CB_SAVE_IMAGE, 0, NULL);
 	feh_menu_add_entry(m, "Save List", NULL, CB_SAVE_FILELIST, 0, NULL);
 	feh_menu_add_entry(m, "Copy Image to Clipboard", NULL, CB_COPY_IMAGE, 0, NULL);
@@ -1294,13 +1302,17 @@ void feh_menu_init_thumbnail_win(void)
 	feh_menu_add_entry(menu_thumbnail_win, "File", "THUMBWIN_FILE", 0, 0, NULL);
 	m = feh_menu_new();
 	m->name = estrdup("THUMBWIN_FILE");
-	feh_menu_add_entry(m, "Reset", NULL, CB_RESET, 0, NULL);
-	feh_menu_add_entry(m, "Resize Window", NULL, CB_FIT, 0, NULL);
+	feh_menu_add_entry(m, "View Image", NULL, CB_VIEW_IMAGE, 0, NULL);
+	feh_menu_add_entry(m, "Rescan", NULL, CB_RELOAD, 0, NULL);
+	feh_menu_add_entry(m, "Sort List", "SORT", 0, 0, NULL);
 	feh_menu_add_entry(m, "Save Image", NULL, CB_SAVE_IMAGE, 0, NULL);
 	feh_menu_add_entry(m, "Save List", NULL, CB_SAVE_FILELIST, 0, NULL);
 	feh_menu_add_entry(m, "Copy Image to Clipboard", NULL, CB_COPY_IMAGE, 0, NULL);
 	feh_menu_add_entry(m, "Copy Image Path", NULL, CB_COPY_PATH, 0, NULL);
 	feh_menu_add_entry(m, "Background", "BACKGROUND", 0, 0, NULL);
+	feh_menu_add_entry(m, NULL, NULL, 0, 0, NULL);
+	feh_menu_add_entry(m, "Close", NULL, CB_CLOSE, 0, NULL);
+	feh_menu_add_entry(m, "Exit", NULL, CB_EXIT, 0, NULL);
 	feh_menu_add_entry(menu_thumbnail_win, NULL, NULL, 0, 0, NULL);
 	mi = feh_menu_add_entry(menu_thumbnail_win, "Options", "OPTIONS", 0, 0, NULL);
 	mi->func_gen_sub = feh_menu_func_gen_options;
@@ -1538,8 +1550,19 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 			winwidget_render_image(m->fehwin, 1, 0);
 			break;
 		}
+		case CB_VIEW_IMAGE:
+			if (m->fehwin && m->fehwin->type == WIN_TYPE_THUMBNAIL)
+				feh_thumbnail_grid_open();
+			break;
+		case CB_TOGGLE_THUMBNAILS:
+			if (m->fehwin)
+				feh_thumbnail_toggle(m->fehwin);
+			break;
 		case CB_RELOAD:
-			slideshow_reload_image(m->fehwin, 0, 1);
+			if (m->fehwin && m->fehwin->type == WIN_TYPE_THUMBNAIL)
+				feh_thumbnail_rescan();
+			else
+				slideshow_reload_image(m->fehwin, 0, 1);
 			break;
 		case CB_REMOVE:
 			feh_filelist_image_remove(m->fehwin, 0);
@@ -1558,6 +1581,12 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 		case CB_SORT_FILENAME:
 			slideshow_preload_cancel();
 			filelist = gib_list_sort(filelist, feh_cmp_filename);
+			if (m->fehwin && m->fehwin->type == WIN_TYPE_THUMBNAIL) {
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
+				break;
+			}
+			if (m->fehwin && feh_thumbnail_is_linked_viewer(m->fehwin))
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
 			} else if (m->fehwin) {
@@ -1567,6 +1596,12 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 		case CB_SORT_IMAGENAME:
 			slideshow_preload_cancel();
 			filelist = gib_list_sort(filelist, feh_cmp_name);
+			if (m->fehwin && m->fehwin->type == WIN_TYPE_THUMBNAIL) {
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
+				break;
+			}
+			if (m->fehwin && feh_thumbnail_is_linked_viewer(m->fehwin))
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
 			} else if (m->fehwin) {
@@ -1576,6 +1611,12 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 		case CB_SORT_DIRNAME:
 			slideshow_preload_cancel();
 			filelist = gib_list_sort(filelist, feh_cmp_dirname);
+			if (m->fehwin && m->fehwin->type == WIN_TYPE_THUMBNAIL) {
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
+				break;
+			}
+			if (m->fehwin && feh_thumbnail_is_linked_viewer(m->fehwin))
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
 			} else if (m->fehwin) {
@@ -1585,6 +1626,12 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 		case CB_SORT_MTIME:
 			slideshow_preload_cancel();
 			filelist = gib_list_sort(filelist, feh_cmp_mtime);
+			if (m->fehwin && m->fehwin->type == WIN_TYPE_THUMBNAIL) {
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
+				break;
+			}
+			if (m->fehwin && feh_thumbnail_is_linked_viewer(m->fehwin))
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
 			} else if (m->fehwin) {
@@ -1594,6 +1641,12 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 		case CB_SORT_FILESIZE:
 			slideshow_preload_cancel();
 			filelist = gib_list_sort(filelist, feh_cmp_size);
+			if (m->fehwin && m->fehwin->type == WIN_TYPE_THUMBNAIL) {
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
+				break;
+			}
+			if (m->fehwin && feh_thumbnail_is_linked_viewer(m->fehwin))
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
 			if (opt.jump_on_resort) {
 				slideshow_change_image(m->fehwin, SLIDE_FIRST, 1);
 			} else if (m->fehwin) {
@@ -1604,6 +1657,12 @@ void feh_menu_cb(feh_menu * m, feh_menu_item * i, int action, unsigned short dat
 			slideshow_preload_cancel();
 			filelist = gib_list_randomize(filelist);
 			filelist_len = gib_list_length(filelist);
+			if (m->fehwin && m->fehwin->type == WIN_TYPE_THUMBNAIL) {
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
+				break;
+			}
+			if (m->fehwin && feh_thumbnail_is_linked_viewer(m->fehwin))
+				feh_thumbnail_sort_changed(opt.jump_on_resort);
 			if (m->fehwin && m->fehwin->file
 					&& m->fehwin->file->data)
 				current_file = gib_list_find_by_data(filelist,

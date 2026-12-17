@@ -30,6 +30,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "options.h"
 #include "events.h"
 #include "timers.h"
+#include "thumbnail.h"
 
 #include <X11/cursorfont.h>
 
@@ -177,6 +178,22 @@ winwidget winwidget_create_loading(void)
 	 * once it has been decoded. */
 	winwidget_default_window_size(&ret->w, &ret->h);
 
+	winwidget_create_window(ret, ret->w, ret->h);
+
+	return(ret);
+}
+
+winwidget winwidget_create_thumbnail(void)
+{
+	winwidget ret = NULL;
+
+	ret = winwidget_allocate();
+	ret->type = WIN_TYPE_THUMBNAIL;
+
+	if (opt.full_screen)
+		ret->full_screen = True;
+
+	winwidget_default_window_size(&ret->w, &ret->h);
 	winwidget_create_window(ret, ret->w, ret->h);
 
 	return(ret);
@@ -715,6 +732,9 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 	unsigned char view_flip = winwid->flip;
 	unsigned char view_mirror = winwid->mirror;
 
+	if (winwid->type == WIN_TYPE_THUMBNAIL)
+		feh_thumbnail_prepare_render(winwid);
+
 	/* feh-dx: a window may exist before its first image (loading surface). */
 	if (!winwid->im) {
 		winwidget_render_status(winwid);
@@ -906,7 +926,15 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 				&& (!winwid->anim || !winwid->anim->rendering)
 #endif
 		   ) {
-			if (opt.title && winwid->type != WIN_TYPE_THUMBNAIL_VIEWER) {
+			if (winwid->type == WIN_TYPE_THUMBNAIL) {
+				/* The grid keeps its own window title. */
+			} else if (opt.thumb_title && (winwid->thumb_viewer
+					|| winwid->type == WIN_TYPE_THUMBNAIL_VIEWER)) {
+				char *tmp = feh_printf(opt.thumb_title, FEH_FILE(winwid->file->data), winwid, 0);
+				winwidget_rename(winwid, tmp);
+				free(tmp);
+			} else if (opt.title && !winwid->thumb_viewer
+					&& winwid->type != WIN_TYPE_THUMBNAIL_VIEWER) {
 				char *tmp = feh_printf(opt.title, FEH_FILE(winwid->file->data), winwid, 0);
 				if (winwid->from_cache) {
 					char *marked = emalloc(strlen(tmp) + sizeof(" [cached]"));
@@ -914,10 +942,6 @@ void winwidget_render_image(winwidget winwid, int resize, int force_alias)
 					free(tmp);
 					tmp = marked;
 				}
-				winwidget_rename(winwid, tmp);
-				free(tmp);
-			} else if (opt.thumb_title && winwid->type == WIN_TYPE_THUMBNAIL_VIEWER) {
-				char *tmp = feh_printf(opt.thumb_title, FEH_FILE(winwid->file->data), winwid, 0);
 				winwidget_rename(winwid, tmp);
 				free(tmp);
 			}
@@ -1037,6 +1061,7 @@ void winwidget_destroy(winwidget winwid)
 #ifdef HAVE_INOTIFY
     winwidget_inotify_remove(winwid);
 #endif
+	feh_thumbnail_window_closing(winwid);
 	/* feh-dx: stop an asynchronous load belonging to this window. */
 	slideshow_window_closing(winwid);
 	if (opt.reload > 0 && opt.multiwindow) {
@@ -1136,6 +1161,7 @@ void winwidget_destroy_all(void)
 {
 	int i;
 
+	feh_thumbnail_shutdown_begin();
 	/* Have to DESCEND the list here, 'cos of the way _unregister works */
 	for (i = window_num - 1; i >= 0; i--)
 		winwidget_destroy(windows[i]);

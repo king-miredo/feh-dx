@@ -215,6 +215,12 @@ static void feh_event_handle_ButtonPress(XEvent * ev)
 	state = ev->xbutton.state & (ControlMask | ShiftMask | Mod1Mask | Mod4Mask);
 	button = ev->xbutton.button;
 
+	if (winwid->type == WIN_TYPE_THUMBNAIL) {
+		feh_thumbnail_mouse_press(winwid, button, state,
+				ev->xbutton.x, ev->xbutton.y, ev->xbutton.time);
+		return;
+	}
+
 	if (!opt.no_menus && feh_is_bb(EVENT_toggle_menu, button, state)) {
 		D(("Menu Button Press event\n"));
 		winwidget_show_menu(winwid);
@@ -361,6 +367,9 @@ static void feh_event_handle_ButtonRelease(XEvent * ev)
 		return;
 	}
 
+	if (winwid->type == WIN_TYPE_THUMBNAIL)
+		return;
+
 	if (feh_is_bb(EVENT_pan, button, state)) {
 		if (opt.mode == MODE_PAN) {
 			D(("Disabling pan mode\n"));
@@ -371,31 +380,11 @@ static void feh_event_handle_ButtonRelease(XEvent * ev)
 		} else if (opt.mode == MODE_NEXT) {
 			opt.mode = MODE_NORMAL;
 			winwid->mode = MODE_NORMAL;
-			if (winwid->type == WIN_TYPE_SLIDESHOW) {
+						if (winwid->type == WIN_TYPE_SLIDESHOW) {
 				if (opt.tap_zones && ev->xbutton.x < winwid->w / 2)
 					slideshow_change_image(winwid, SLIDE_PREV, 1);
 				else
 					slideshow_change_image(winwid, SLIDE_NEXT, 1);
-			} else if (winwid->type == WIN_TYPE_THUMBNAIL) {
-				feh_file *thumbfile;
-				int x, y;
-
-				x = ev->xbutton.x;
-				y = ev->xbutton.y;
-				x -= winwid->im_x;
-				y -= winwid->im_y;
-				x /= winwid->zoom;
-				y /= winwid->zoom;
-				thumbfile = feh_thumbnail_get_file_from_coords(x, y);
-				if (thumbfile) {
-					if (opt.actions[0]) {
-						feh_action_run(thumbfile, opt.actions[0], winwid);
-						if (!opt.hold_actions[0])
-							feh_thumbnail_mark_removed(thumbfile, 0);
-					} else {
-						feh_thumbnail_show_fullsize(thumbfile);
-					}
-				}
 			}
 		} else {
 			opt.mode = MODE_NORMAL;
@@ -680,17 +669,8 @@ static void feh_event_handle_MotionNotify(XEvent * ev)
 		while (XCheckTypedWindowEvent(disp, ev->xmotion.window, MotionNotify, ev));
 		winwid = winwidget_get_from_window(ev->xmotion.window);
 		if (winwid != NULL) {
-			if (winwid->type == WIN_TYPE_THUMBNAIL) {
-				feh_thumbnail *thumbnail;
-				int x, y;
-
-				x = (ev->xbutton.x - winwid->im_x) / winwid->zoom;
-				y = (ev->xbutton.y - winwid->im_y) / winwid->zoom;
-				thumbnail = feh_thumbnail_get_thumbnail_from_coords(x, y);
-				feh_thumbnail_select(winwid, thumbnail);
-			} else {
+			if (winwid->type != WIN_TYPE_THUMBNAIL)
 				feh_event_handle_generic(winwid, ev->xmotion.state | Mod3Mask, NoSymbol, 0, NULL, 0);
-			}
 			winwid->just_mapped = 0;
 		}
 	}

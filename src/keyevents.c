@@ -223,6 +223,16 @@ void init_keyevents(void) {
 	 * Shift is stripped for printable keys, so bind it as XK_C + Shift. */
 	feh_set_kb("copy_image" , 4, XK_c, 0, 0, 0, 0);
 	feh_set_kb("copy_path" , 4, XK_C, 0, 0, 0, 0);
+	feh_set_kb("grid_left", 0, XK_Left, 0, 0, 0, 0);
+	feh_set_kb("grid_right", 0, XK_Right, 0, 0, 0, 0);
+	feh_set_kb("grid_up", 0, XK_Up, 0, 0, 0, 0);
+	feh_set_kb("grid_down", 0, XK_Down, 0, 0, 0, 0);
+	feh_set_kb("grid_page_up", 0, XK_Page_Up, 0, XK_KP_Page_Up, 0, 0);
+	feh_set_kb("grid_page_down", 0, XK_Page_Down, 0, XK_KP_Page_Down, 0, 0);
+	feh_set_kb("grid_first", 0, XK_Home, 0, XK_KP_Home, 0, 0);
+	feh_set_kb("grid_last", 0, XK_End, 0, XK_KP_End, 0, 0);
+	feh_set_kb("grid_open", 0, XK_Return, 0, XK_KP_Enter, 0, 0);
+	feh_set_kb("toggle_thumbnails", 0, XK_t, 0, 0, 0, 0);
 
 	home = getenv("HOME");
 	confhome = getenv("XDG_CONFIG_HOME");
@@ -428,7 +438,17 @@ void feh_event_invoke_action(winwidget winwid, unsigned char action)
 {
 	struct stat st;
 	if (opt.actions[action]) {
-		if (opt.slideshow) {
+		if (winwid->type == WIN_TYPE_THUMBNAIL) {
+			feh_file *thumbfile;
+			thumbfile = feh_thumbnail_get_selected_file();
+
+			if (thumbfile) {
+				feh_action_run(thumbfile, opt.actions[action], winwid);
+
+				if (!opt.hold_actions[action])
+					feh_thumbnail_remove_selected(0);
+			}
+		} else if (opt.slideshow) {
 			feh_action_run(FEH_FILE(winwid->file->data), opt.actions[action], winwid);
 
 			if (opt.hold_actions[action])
@@ -446,16 +466,6 @@ void feh_event_invoke_action(winwidget winwid, unsigned char action)
 				slideshow_reload_image(winwid, 1, 1);
 			else
 				winwidget_destroy(winwid);
-		} else if (winwid->type == WIN_TYPE_THUMBNAIL) {
-			feh_file *thumbfile;
-			thumbfile = feh_thumbnail_get_selected_file();
-
-			if (thumbfile) {
-				feh_action_run(thumbfile, opt.actions[action], winwid);
-
-				if (!opt.hold_actions[action])
-					feh_thumbnail_mark_removed(thumbfile, 0);
-			}
 		}
 	}
 	return;
@@ -653,17 +663,128 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		return;
 	}
 
+	if (winwid->type == WIN_TYPE_SLIDESHOW
+			&& feh_is_kp(EVENT_toggle_thumbnails, state, keysym, button)) {
+		feh_thumbnail_toggle(winwid);
+		return;
+	}
+	if (winwid->type == WIN_TYPE_THUMBNAIL) {
+		if (feh_is_kp(EVENT_grid_left, state, keysym, button)) {
+			feh_thumbnail_grid_left();
+			return;
+		}
+		if (feh_is_kp(EVENT_grid_right, state, keysym, button)) {
+			feh_thumbnail_grid_right();
+			return;
+		}
+		if (feh_is_kp(EVENT_grid_up, state, keysym, button)) {
+			feh_thumbnail_grid_up();
+			return;
+		}
+		if (feh_is_kp(EVENT_grid_down, state, keysym, button)) {
+			feh_thumbnail_grid_down();
+			return;
+		}
+		if (feh_is_kp(EVENT_grid_page_up, state, keysym, button)) {
+			feh_thumbnail_grid_page_up();
+			return;
+		}
+		if (feh_is_kp(EVENT_grid_page_down, state, keysym, button)) {
+			feh_thumbnail_grid_page_down();
+			return;
+		}
+		if (feh_is_kp(EVENT_grid_first, state, keysym, button)) {
+			feh_thumbnail_grid_first();
+			return;
+		}
+		if (feh_is_kp(EVENT_grid_last, state, keysym, button)) {
+			feh_thumbnail_grid_last();
+			return;
+		}
+		if (feh_is_kp(EVENT_grid_open, state, keysym, button)
+				|| feh_is_kp(EVENT_render, state, keysym, button)) {
+			feh_thumbnail_grid_open();
+			return;
+		}
+		if (feh_is_kp(EVENT_toggle_thumbnails, state, keysym, button)) {
+			feh_thumbnail_toggle(winwid);
+			return;
+		}
+		if (feh_is_kp(EVENT_next_img, state, keysym, button)) {
+			feh_thumbnail_grid_right();
+			return;
+		}
+		if (feh_is_kp(EVENT_prev_img, state, keysym, button)) {
+			feh_thumbnail_grid_left();
+			return;
+		}
+		if (feh_is_kp(EVENT_jump_back, state, keysym, button)) {
+			feh_thumbnail_grid_page_up();
+			return;
+		}
+		if (feh_is_kp(EVENT_jump_fwd, state, keysym, button)) {
+			feh_thumbnail_grid_page_down();
+			return;
+		}
+		if (feh_is_kp(EVENT_jump_first, state, keysym, button)) {
+			feh_thumbnail_grid_first();
+			return;
+		}
+		if (feh_is_kp(EVENT_jump_last, state, keysym, button)) {
+			feh_thumbnail_grid_last();
+			return;
+		}
+		if (feh_is_kp(EVENT_jump_random, state, keysym, button)) {
+			feh_thumbnail_grid_random();
+			return;
+		}
+		if (feh_is_kp(EVENT_reload_image, state, keysym, button)) {
+			feh_thumbnail_rescan();
+			return;
+		}
+		if (feh_is_kp(EVENT_remove, state, keysym, button)) {
+			feh_thumbnail_remove_selected(0);
+			return;
+		}
+		if (feh_is_kp(EVENT_delete, state, keysym, button)) {
+			feh_thumbnail_remove_selected(1);
+			return;
+		}
+		if (feh_is_kp(EVENT_save_filelist, state, keysym, button)) {
+			feh_save_filelist();
+			return;
+		}
+		/* Keys which transform the viewer image do not apply to the grid. */
+		if (feh_is_kp(EVENT_scroll_left, state, keysym, button)
+				|| feh_is_kp(EVENT_scroll_right, state, keysym, button)
+				|| feh_is_kp(EVENT_scroll_down, state, keysym, button)
+				|| feh_is_kp(EVENT_scroll_up, state, keysym, button)
+				|| feh_is_kp(EVENT_scroll_left_page, state, keysym, button)
+				|| feh_is_kp(EVENT_scroll_right_page, state, keysym, button)
+				|| feh_is_kp(EVENT_scroll_down_page, state, keysym, button)
+				|| feh_is_kp(EVENT_scroll_up_page, state, keysym, button)
+				|| feh_is_kp(EVENT_zoom_in, state, keysym, button)
+				|| feh_is_kp(EVENT_zoom_out, state, keysym, button)
+				|| feh_is_kp(EVENT_zoom_default, state, keysym, button)
+				|| feh_is_kp(EVENT_zoom_fit, state, keysym, button)
+				|| feh_is_kp(EVENT_zoom_fill, state, keysym, button)
+				|| feh_is_kp(EVENT_size_to_image, state, keysym, button)
+				|| feh_is_kp(EVENT_toggle_caption, state, keysym, button)
+				|| feh_is_kp(EVENT_toggle_pause, state, keysym, button)
+				|| feh_is_kp(EVENT_orient_1, state, keysym, button)
+				|| feh_is_kp(EVENT_orient_3, state, keysym, button)
+				|| feh_is_kp(EVENT_flip, state, keysym, button)
+				|| feh_is_kp(EVENT_mirror, state, keysym, button))
+			return;
+	}
+
 	if (feh_is_kp(EVENT_next_img, state, keysym, button)) {
-		if (opt.slideshow)
+		if (winwid->type == WIN_TYPE_SLIDESHOW)
 			slideshow_change_image(winwid, SLIDE_NEXT, 1);
-		else if (winwid->type == WIN_TYPE_THUMBNAIL)
-			feh_thumbnail_select_next(winwid, 1);
 	}
 	else if (feh_is_kp(EVENT_prev_img, state, keysym, button)) {
-		if (opt.slideshow)
+		if (winwid->type == WIN_TYPE_SLIDESHOW)
 			slideshow_change_image(winwid, SLIDE_PREV, 1);
-		else if (winwid->type == WIN_TYPE_THUMBNAIL)
-			feh_thumbnail_select_prev(winwid, 1);
 	}
 	else if (feh_is_kp(EVENT_scroll_right, state, keysym, button)) {
 		winwid->im_x -= opt.scroll_step;;
@@ -707,16 +828,16 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		winwidget_render_image(winwid, 0, 0);
 	}
 	else if (feh_is_kp(EVENT_jump_back, state, keysym, button)) {
-		if (opt.slideshow)
+		if (winwid->type == WIN_TYPE_THUMBNAIL)
+			feh_thumbnail_grid_page_up();
+		else if (winwid->type == WIN_TYPE_SLIDESHOW)
 			slideshow_change_image(winwid, SLIDE_JUMP_BACK, 1);
-		else if (winwid->type == WIN_TYPE_THUMBNAIL)
-			feh_thumbnail_select_prev(winwid, 10);
 	}
 	else if (feh_is_kp(EVENT_jump_fwd, state, keysym, button)) {
-		if (opt.slideshow)
+		if (winwid->type == WIN_TYPE_THUMBNAIL)
+			feh_thumbnail_grid_page_down();
+		else if (winwid->type == WIN_TYPE_SLIDESHOW)
 			slideshow_change_image(winwid, SLIDE_JUMP_FWD, 1);
-		else if (winwid->type == WIN_TYPE_THUMBNAIL)
-			feh_thumbnail_select_next(winwid, 10);
 	}
 	else if (feh_is_kp(EVENT_next_dir, state, keysym, button)) {
 		if (opt.slideshow)
@@ -872,10 +993,9 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		opt.hide_pointer = !opt.hide_pointer;
 	}
 	else if (feh_is_kp(EVENT_jump_random, state, keysym, button)) {
-		if (winwid->type == WIN_TYPE_THUMBNAIL) {
-			if (filelist_len > 1)
-				feh_thumbnail_select_next(winwid, random() % (filelist_len - 1));
-		} else
+		if (winwid->type == WIN_TYPE_THUMBNAIL)
+			feh_thumbnail_grid_random();
+		else
 			slideshow_change_image(winwid, SLIDE_RAND, 1);
 	}
 	else if (feh_is_kp(EVENT_randomize, state, keysym, button)) {

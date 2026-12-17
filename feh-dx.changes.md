@@ -452,3 +452,44 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   `auto_reload`, and the handler skips windows with no file and empty event
   names.
 - **`TODO.txt`:** cleared the keybind, docs-match, and general sanity items.
+
+## Round 21: scrolling thumbnail grid
+
+- **New `--thumbnails` grid.** Replaced the static contact sheet with a
+  responsive vertical scrolling grid. It opens at 75% of the screen by default,
+  honors geometry and fullscreen, reflows columns on resize, and draws only
+  visible tiles. Thumbnails decode, scale, crop, apply alpha, and use the XDG
+  thumbnail cache in background worker processes (up to four jobs at once).
+  Cache stays off unless `-P` is set.
+- **Grid interaction.** Left click selects; double-click or Enter opens the
+  linked viewer. Right-click selects the tile under the pointer and opens the
+  grid menu; an empty-area right-click uses the current selection. The wheel
+  scrolls vertically. Selection highlight covers the tile and its label; hover
+  does nothing.
+- **New configurable keys.** Added `grid_left`, `grid_right`, `grid_up`,
+  `grid_down`, `grid_page_up`, `grid_page_down`, `grid_first`, `grid_last`,
+  `grid_open`, and `toggle_thumbnails`. `render` still opens the selection;
+  `r` rescans. Removal and deletion reflow the grid.
+- **Linked viewer and grid swap.** Opening a tile hides the grid and shows one
+  linked slideshow viewer; closing either window reveals the other if it
+  exists. `q`/Escape/Exit closes all. The viewer uses `--thumb-title`, shares
+  the grid filelist, updates grid selection and scroll position on navigation,
+  and supports async loading, preload (paused while hidden), inotify reload,
+  rotation, zoom, remove/delete, and sorting. The viewer File menu has a
+  "Thumbnails" entry.
+- **Grid menu and rescan.** The grid File menu now has View Image, Rescan, Sort
+  List, Save Image, Save List, Copy Image, Copy Image Path, Background, Close,
+  and Exit (Reset and Resize Window removed). Rescan uses the background
+  scanner, keeps the selected file when present, and shows status. Startup
+  `-t` scanning also uses the background scanner, and single-file `-t` expands
+  the folder and selects that file.
+- **Option behavior.** Kept grid thumbnail size (default 60 px), `-y`, `-E`,
+  `-X`, `-s`, `-a`, font, `--index-info` (default `%n`), and `-P`. Fixed `-t`
+  overwriting an earlier `--index-info`. `--limit-width`, `--limit-height`,
+  `--output`, and `--output-only` now apply only to index/montage;
+  `--thumb-redraw` is accepted but ignored by the grid. `--start-at` still
+  applies. The grid does not auto-refresh on file changes; the viewer keeps
+  inotify reload.
+- **Docs and TODO.** Updated `help.raw`, man page, and audit notes. Cleared the
+  recursive `--thumbnails` item from `TODO.txt`.
+

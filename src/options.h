@@ -371,6 +371,16 @@ enum key_action {
 	EVENT_toggle_animation,
 	EVENT_copy_image,
 	EVENT_copy_path,
+	EVENT_grid_left,
+	EVENT_grid_right,
+	EVENT_grid_up,
+	EVENT_grid_down,
+	EVENT_grid_page_up,
+	EVENT_grid_page_down,
+	EVENT_grid_first,
+	EVENT_grid_last,
+	EVENT_grid_open,
+	EVENT_toggle_thumbnails,
 	EVENT_LIST_END
 };
 
