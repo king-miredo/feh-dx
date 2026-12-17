@@ -40,10 +40,35 @@ user, then recorded here with its decision and fix status.
 | 6 | Window sizing docs and Xinerama sizing | Document option interactions and `percent`/`image` aliases; use the active Xinerama screen size | Fixed |
 | 7 | Freeze Window Size menu differed from key `g` | Use width/height flags only, keep position flags, and re-render | Fixed |
 
+## Batch 3: loading, cache, animation, preloading, reload
+
+| # | Finding | Decision | Status |
+|---|---------|----------|--------|
+| 1 | Copy/Save during a preview placeholder acted on the low-resolution preview | Show "Wait for the image to finish loading" in the status line; do not copy or save the preview | Fixed |
+| 2 | `feh_image_cache_drop()` skipped the preview cache when the full entry was missing | Always drop the preview entry too | Fixed |
+| 3 | `feh_http_load_image()` closed the same fd twice on failure and stored NULL in the conversion cache | Let `fclose()` close the fd; cache only a valid path | Fixed |
+| 4 | `feh_dcraw_load_image()` leaked the temp fd and reaped any child; ImageMagick fork failure leaked the fd | Close the fd in the parent, wait for `childpid`, and close on fork failure | Fixed |
+| 5 | A preload job handed to the foreground kept `quiet=1`, so load errors were hidden | Report the load error when a quiet job fails in the foreground | Fixed |
+| 6 | Cancelled jobs were moved to the orphan list, so the 2 s SIGKILL escalation and reaping did not run | Track orphan cancel time, escalate to SIGKILL, and drive it with a timer | Fixed |
+| 7 | Animation loop wrap kept `prev_im` from the end of the previous loop | Free/reset saved previous-frame state when frame 1 starts a new loop | Fixed |
+| 8 | Preload wrapped to the first/last image even with `--on-last-slide hold|quit` | Wrap the preload target only with `--on-last-slide resume` | Fixed |
+| 9 | Decoded cache only used by slideshow; menu reload used the blocking loader in some cases | Leave thumbnail viewer and multiwindow behavior as is. Slideshow reload (including menu) never uses the blocking path | Fixed (slideshow) |
+| 10 | Cache size was env-only and preview docs implied cached images only | Add `--image-cache-size` (overrides `FEH_IMAGE_CACHE_MB`); fix preview wording | Fixed |
+| 11 | `--reload` rebuilt the filelist synchronously in the main loop | Reuse the background scanner for slideshow `--reload` and update the status line while it runs | Fixed |
+
+### Notes from batch 3
+
+- Preview placeholders only exist in the slideshow viewer; copy path still works
+  during a placeholder because it does not use the preview pixels.
+- `--image-cache-size 0` disables the decoded cache and its preview cache.
+- Thumbnail viewer and multiwindow still use the synchronous reload path for now;
+  they are planned for a wider rework.
+- `--reload` still uses the old synchronous rebuild for `--filelist` and for
+  non-slideshow windows.
+
 ## Next review areas
 
 - Menu actions and labels (beyond key hints).
 - Option defaults and option interactions.
 - Window sizing and zoom behavior (including the `--zoom` question above).
-- Loading, cache, animation, and preloading code.
 - General code sanity checks.

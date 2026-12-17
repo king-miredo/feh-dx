@@ -207,6 +207,12 @@ int feh_clipboard_copy_image(winwidget winwid)
 	if (!winwid)
 		return 1;
 
+	if (winwid->placeholder) {
+		winwidget_set_status(winwid,
+				"Wait for the image to finish loading");
+		return 1;
+	}
+
 	if (winwid->type == WIN_TYPE_THUMBNAIL) {
 		file = feh_thumbnail_get_selected_file();
 		if (!file)
@@ -562,6 +568,15 @@ static void feh_anim_compose(Imlib_Image canvas, Imlib_Image raw,
 		imlib_context_set_blend(0);
 		imlib_context_set_color(0, 0, 0, 0);
 		imlib_image_fill_rectangle(0, 0, cw, ch);
+		/* A new loop must not restore the saved frame from the end of
+		 * the previous loop. */
+		if (a->prev_im) {
+			gib_imlib_free_image_and_decache(a->prev_im);
+			a->prev_im = NULL;
+			imlib_context_set_image(canvas);
+		}
+		a->prev_flags = 0;
+		a->prev_x = a->prev_y = a->prev_w = a->prev_h = 0;
 	} else if (a->prev_flags & IMLIB_FRAME_DISPOSE_CLEAR) {
 		imlib_image_set_has_alpha(1);
 		imlib_context_set_blend(0);
@@ -1462,8 +1477,11 @@ static char *feh_dcraw_load_image(char *filename)
 		_exit(1);
 	}
 
+	close(fd);
 	int status;
-	waitpid(-1, &status, 0);
+	while (waitpid(childpid, &status, 0) < 0 && errno == EINTR)
+		;
+	childpid = 0;
 	if (WIFSIGNALED(status)) {
 		feh_load_tempfile = NULL;
 		unlink(sfn);
@@ -1548,6 +1566,8 @@ static char *feh_magick_load_image(char *filename)
 
 	if ((childpid = fork()) < 0) {
 		weprintf("%s: Can't load with imagemagick. Fork failed:", filename);
+		childpid = 0;
+		close(fd);
 		feh_load_tempfile = NULL;
 		unlink(sfn);
 		free(sfn);
@@ -1767,14 +1787,13 @@ static char *feh_http_load_image(char *url)
 				}
 				feh_load_tempfile = NULL;
 				unlink(sfn);
-				close(fd);
 				free(sfn);
 				sfn = NULL;
 			}
 
 			free(ebuff);
 			fclose(sfp);
-			if (opt.use_conversion_cache)
+			if (sfn && opt.use_conversion_cache)
 				gib_hash_set(conversion_cache, url, sfn);
 			return sfn;
 		} else {

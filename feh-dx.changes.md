@@ -408,3 +408,33 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 - **`TODO.txt`:** noted that `--thumbnails` on recursive folders tries to build
   one huge contact sheet and fails on known imlib2 image size limits; it needs
   a paged or virtual layout.
+
+## Round 19: audit batch 3 (loading, cache, animation, preload, reload)
+
+- **No copying or saving a preview placeholder.** Copy Image and Save Image
+  show "Wait for the image to finish loading" in the status line while the
+  low-resolution preview is on screen.
+- **Cache cleanup.** `feh_image_cache_drop()` now always drops the preview
+  entry too, including for images too large for the main cache.
+- **Loader fixes.** HTTP downloads no longer double-close the temp fd or cache
+  a failed result. dcraw closes its temp fd in the parent and waits for its own
+  child; ImageMagick closes the temp fd on fork failure.
+- **Preload handover errors.** If a background preload job is handed to the
+  foreground and fails, its error is now printed unless `--quiet` is set.
+- **Cancel escalation for orphaned load jobs.** Orphans are reaped and get
+  SIGKILL after the 2 s timeout through a timer, instead of only on the next
+  job or at exit.
+- **Animation loop reset.** Starting a new loop frees the saved
+  disposal=previous frame, so a wrap cannot restore stale pixels.
+- **Preload respects last-slide mode.** With `--on-last-slide hold` or `quit`,
+  the preloader no longer wraps to the first/last image.
+- **Slideshow reload is always asynchronous.** The menu and key reload paths in
+  the slideshow window never fall back to `feh_reload_image()`. Thumbnail
+  viewer and multiwindow keep their old path for now.
+- **`--image-cache-size MB` added.** Sets the decoded image cache size and
+  overrides `FEH_IMAGE_CACHE_MB`; `0` disables the cache. Man page and
+  `help.raw` updated, and the preview cache docs no longer say "cached image".
+- **Background `--reload` scan.** In the slideshow viewer, the reload timer now
+  rescans in the background thread (reusing the startup scanner), keeps the
+  current image visible, shows "Rescanning..." in the status line, and reuses
+  the async reload path.

@@ -60,6 +60,7 @@ int load_job_percent(load_job * job);
 long long load_job_done(load_job * job);
 long long load_job_total(load_job * job);
 const char *load_job_error(load_job * job);
+int load_job_was_quiet(load_job * job);
 
 /* Number of jobs which have not finished yet. */
 int feh_load_job_active(void);

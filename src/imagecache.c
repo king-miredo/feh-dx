@@ -33,8 +33,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  * reload command, and cached images are marked in the window title so a file
  * that changed on disk does not silently show stale contents.
  *
- * The default budget is 128 MiB and can be changed with FEH_IMAGE_CACHE_MB
- * (0 disables the cache).
+ * The default budget is 128 MiB and can be changed with --image-cache-size
+ * or FEH_IMAGE_CACHE_MB (0 disables the cache).  The command line option
+ * takes precedence.
  */
 
 #ifndef _GNU_SOURCE
@@ -43,6 +44,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "feh.h"
 #include "imagecache.h"
+#include "options.h"
 #include "winwidget.h"
 
 #include <stdlib.h>
@@ -104,7 +106,10 @@ static void cache_init(void)
 		return;
 	cache_ready = 1;
 
-	mb = cache_env_mb("FEH_IMAGE_CACHE_MB", DEFAULT_CACHE_MB);
+	if (opt.image_cache_size >= 0)
+		mb = opt.image_cache_size;
+	else
+		mb = cache_env_mb("FEH_IMAGE_CACHE_MB", DEFAULT_CACHE_MB);
 	cache_limit = (size_t) mb * 1024 * 1024;
 
 	/* Keep the preview cache off when the image cache is disabled. */
@@ -634,12 +639,13 @@ void feh_image_cache_drop(const char *path)
 
 	cache_init();
 	entry = cache_find(path);
-	if (!entry)
-		return;
+	if (entry) {
+		restore = imlib_context_get_image();
+		cache_unlink_entry(entry);
+		cache_entry_free(entry, restore);
+	}
 
-	restore = imlib_context_get_image();
-	cache_unlink_entry(entry);
-	cache_entry_free(entry, restore);
-
+	/* Previews are stored even when the full image was too large for the
+	 * main cache, so always drop the preview as well. */
 	preview_cache_drop(path);
 }

@@ -112,9 +112,16 @@ struct __load_job {
 #endif
 };
 
+typedef struct {
+	pid_t pid;
+	double cancel_time;
+	int killed;
+} orphan_job;
+
 static load_job *jobs = NULL;
-static pid_t *orphans = NULL;
+static orphan_job *orphans = NULL;
 static int orphan_count = 0;
+static void cb_orphan_reap(void *data);
 
 /* Only used in the child process. */
 static int child_progress_fd = -1;
@@ -158,33 +165,52 @@ void feh_load_progress_report(int phase, int percent, long long done,
 	} while (rc < 0 && errno == EINTR);
 }
 
-static void orphan_add(pid_t pid)
-{
-	pid_t *tmp;
-
-	tmp = realloc(orphans, sizeof(pid_t) * (orphan_count + 1));
-	if (!tmp) {
-		/* Leaving a zombie behind is better than blocking here. */
-		return;
-	}
-	orphans = tmp;
-	orphans[orphan_count++] = pid;
-}
-
 static void orphan_reap(void)
 {
 	int i = 0;
 
 	while (i < orphan_count) {
-		pid_t pid = orphans[i];
+		pid_t pid = orphans[i].pid;
 		int status;
 
 		if (waitpid(pid, &status, WNOHANG) == pid) {
 			orphans[i] = orphans[--orphan_count];
-		} else {
-			i++;
+			continue;
 		}
+		if (!orphans[i].killed
+				&& job_now() - orphans[i].cancel_time > LOAD_KILL_AFTER) {
+			kill(pid, SIGKILL);
+			kill(-pid, SIGKILL);
+			orphans[i].killed = 1;
+		}
+		i++;
 	}
+}
+
+static void orphan_add(pid_t pid, double cancel_time)
+{
+	orphan_job *tmp;
+
+	tmp = realloc(orphans, sizeof(*orphans) * (orphan_count + 1));
+	if (!tmp) {
+		/* Leaving a zombie behind is better than blocking here. */
+		return;
+	}
+	orphans = tmp;
+	orphans[orphan_count].pid = pid;
+	orphans[orphan_count].cancel_time = cancel_time;
+	orphans[orphan_count].killed = 0;
+	orphan_count++;
+	feh_add_timer(cb_orphan_reap, NULL, 0.05, "LOAD_ORPHAN_REAP");
+}
+
+static void cb_orphan_reap(void *data)
+{
+	(void) data;
+
+	orphan_reap();
+	if (orphan_count > 0)
+		feh_add_timer(cb_orphan_reap, NULL, 0.05, "LOAD_ORPHAN_REAP");
 }
 
 static int create_transfer_fd(void)
@@ -791,7 +817,7 @@ void load_job_free(load_job * job)
 		close(job->memfd);
 
 	if (!job->reaped && job->pid > 0)
-		orphan_add(job->pid);
+		orphan_add(job->pid, job->cancelled ? job->cancel_time : job_now());
 
 	job_remove_from_list(job);
 
@@ -972,6 +998,11 @@ const char *load_job_error(load_job * job)
 	return job->result.error;
 }
 
+int load_job_was_quiet(load_job * job)
+{
+	return job ? job->quiet : 0;
+}
+
 int feh_load_job_active(void)
 {
 	return jobs != NULL;
@@ -989,6 +1020,7 @@ void feh_load_job_cancel_all(void)
 		job = next;
 	}
 
+	feh_remove_timer_by_name("LOAD_ORPHAN_REAP");
 	orphan_reap();
 	free(orphans);
 	orphans = NULL;

@@ -495,6 +495,7 @@ static void *scan_thread_main(void *data)
 		pthread_mutex_lock(&scan_mutex);
 		if (scan_canceled || !scan_roots) {
 			scan_done = 1;
+			scan_started = 0;
 			pthread_mutex_unlock(&scan_mutex);
 			break;
 		}
@@ -637,6 +638,69 @@ void feh_scan_start(void)
 
 	pthread_detach(scan_thread);
 	return;
+}
+
+/*
+ * Start a fresh background scan for a reload, using the original command line
+ * roots.  The caller has already drained and cleared the main filelist.
+ */
+int feh_scan_restart(void)
+{
+	gib_list *l, *next;
+
+	pthread_mutex_lock(&scan_mutex);
+	if (scan_canceled || scan_roots || (scan_started && !scan_done)) {
+		pthread_mutex_unlock(&scan_mutex);
+		return 0;
+	}
+	scan_found = 0;
+	scan_status[0] = '\0';
+	scan_listing = 0;
+	scan_listing_started = 0;
+	scan_auto_expand = 0;
+	scan_hold_dir = 0;
+	scan_hold_open = 1;
+	scan_done = 0;
+	pthread_mutex_unlock(&scan_mutex);
+
+	/* Preview nodes share their feh_file with scan_pending; drop them
+	 * before freeing pending entries. */
+	feh_scan_discard_previews();
+
+	pthread_mutex_lock(&scan_mutex);
+	for (l = scan_pending; l; l = next) {
+		next = l->next;
+		if (l->data)
+			feh_file_free(FEH_FILE(l->data));
+		l->data = NULL;
+		l->next = NULL;
+		l->prev = NULL;
+		gib_list_free(l);
+	}
+	scan_pending = NULL;
+	scan_pending_tail = NULL;
+
+	for (l = scan_roots; l; l = next) {
+		next = l->next;
+		free(l->data);
+		l->data = NULL;
+		l->next = NULL;
+		l->prev = NULL;
+		gib_list_free(l);
+	}
+	scan_roots = NULL;
+	scan_roots_tail = NULL;
+	pthread_mutex_unlock(&scan_mutex);
+
+	if (gib_list_length(original_file_items) > 0) {
+		for (l = gib_list_last(original_file_items); l; l = l->prev)
+			feh_scan_queue_root(l->data);
+	} else if (!opt.filelistfile && !opt.bgmode) {
+		feh_scan_queue_root(".");
+	}
+
+	feh_scan_start();
+	return 1;
 }
 
 /*

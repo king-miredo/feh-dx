@@ -151,6 +151,9 @@ struct __fehoptions {
 	// imlib cache size in mebibytes
 	int cache_size;
 
+	// feh-dx decoded image cache size in MiB (-1: use env/default)
+	int image_cache_size;
+
 	unsigned int min_width, min_height, max_width, max_height;
 
 	unsigned char mode;
@@ -262,8 +265,9 @@ OPTION_no_dir_expand,
 OPTION_scroll_step,
 OPTION_xinerama_index,
 OPTION_insecure,
-OPTION_no_recursive,
-OPTION_cache_size,
+	OPTION_no_recursive,
+	OPTION_cache_size,
+	OPTION_image_cache_size,
 OPTION_on_last_slide,
 OPTION_conversion_timeout,
 OPTION_version_sort,
