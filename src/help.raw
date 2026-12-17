@@ -177,6 +177,9 @@ DEFAULT KEYS
  f                       Toggle fullscreen
  g                       Toggle fixed geometry mode
  h                       pause/continue slideshow
+ ,                       previous frame of an animation (pauses playback)
+ .                       next frame of an animation (pauses playback)
+ /                       pause/continue animation playback
  i                       Toggle --info display
  k                       Toggle zoom/viewport freeze when switching images
  L                       Save current filelist to unique filename

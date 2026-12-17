@@ -91,6 +91,7 @@ struct __feh_anim {
 	int frame_count;
 	int frame_delay;
 	double next_time;
+	unsigned char paused;
 	int prev_flags;
 	int prev_x;
 	int prev_y;

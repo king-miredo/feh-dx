@@ -644,6 +644,7 @@ feh_anim *feh_anim_clone(const feh_anim *src)
 	a->file = src->file ? estrdup(src->file) : NULL;
 	a->unlink = 0;
 	a->rendering = 0;
+	a->paused = 0;
 	a->next_time = feh_get_time() + feh_anim_delay_sec(src->frame_delay);
 	a->prev_im = NULL;
 	feh_anim_buf_ref(a->buf);
@@ -770,10 +771,32 @@ static Imlib_Image feh_anim_load_frame(feh_anim *a, int frame)
 	return imlib_load_image_frame(a->file, frame);
 }
 
-int feh_anim_step(Imlib_Image canvas, feh_anim *a, double now)
+static int feh_anim_show_frame(Imlib_Image canvas, feh_anim *a, int frame)
 {
 	Imlib_Frame_Info finfo;
 	Imlib_Image raw;
+
+	raw = feh_anim_load_frame(a, frame);
+	if (!raw)
+		return 0;
+
+	imlib_context_set_image(raw);
+	imlib_image_set_changes_on_disk();
+	imlib_image_get_frame_info(&finfo);
+	a->frame = frame;
+	a->frame_delay = finfo.frame_delay;
+	if (finfo.frame_count > 0 && finfo.frame_count < a->frame_count)
+		a->frame_count = finfo.frame_count;
+
+	feh_anim_compose(canvas, raw, &finfo, a, frame == 1);
+
+	imlib_context_set_image(raw);
+	imlib_free_image();
+	return 1;
+}
+
+int feh_anim_step(Imlib_Image canvas, feh_anim *a, double now)
+{
 	int next_frame;
 	double delay;
 
@@ -781,33 +804,89 @@ int feh_anim_step(Imlib_Image canvas, feh_anim *a, double now)
 		return 0;
 
 	next_frame = (a->frame >= a->frame_count) ? 1 : (a->frame + 1);
-	raw = feh_anim_load_frame(a, next_frame);
-	if (!raw && next_frame > 1) {
-		a->frame_count = a->frame;
-		next_frame = 1;
-		raw = feh_anim_load_frame(a, 1);
+	if (!feh_anim_show_frame(canvas, a, next_frame)) {
+		if (next_frame > 1) {
+			a->frame_count = a->frame;
+			next_frame = 1;
+			if (!feh_anim_show_frame(canvas, a, 1))
+				return 0;
+		} else {
+			return 0;
+		}
 	}
-	if (!raw)
-		return 0;
 
-	imlib_context_set_image(raw);
-	imlib_image_set_changes_on_disk();
-	imlib_image_get_frame_info(&finfo);
-	a->frame = next_frame;
-	if (finfo.frame_count > 0 && finfo.frame_count < a->frame_count)
-		a->frame_count = finfo.frame_count;
-
-	feh_anim_compose(canvas, raw, &finfo, a, next_frame == 1);
-
-	imlib_context_set_image(raw);
-	imlib_free_image();
-
-	delay = feh_anim_delay_sec(finfo.frame_delay);
+	delay = feh_anim_delay_sec(a->frame_delay);
 	a->next_time += delay;
 	if (a->next_time <= now || a->next_time > now + delay + 10.0)
 		a->next_time = now + delay;
 
 	return 1;
+}
+
+/*
+ * Step one frame forward or backward and stop playback.  Backward steps are
+ * rebuilt from frame 1 so overlay and disposal frames look the same as they
+ * do during forward playback.
+ */
+int feh_anim_step_frame(Imlib_Image canvas, feh_anim *a, int delta, double now)
+{
+	int target, f, shown;
+
+	if (!canvas || !a || !a->file || a->frame_count <= 1 || delta == 0)
+		return 0;
+
+	a->paused = 1;
+
+	if (delta > 0) {
+		target = (a->frame >= a->frame_count) ? 1 : (a->frame + 1);
+		if (!feh_anim_show_frame(canvas, a, target)) {
+			if (target > 1) {
+				a->frame_count = a->frame;
+				target = 1;
+				if (!feh_anim_show_frame(canvas, a, 1))
+					return 0;
+			} else {
+				return 0;
+			}
+		}
+	} else {
+		target = (a->frame <= 1) ? a->frame_count : (a->frame - 1);
+		if (a->prev_im) {
+			gib_imlib_free_image_and_decache(a->prev_im);
+			a->prev_im = NULL;
+		}
+		a->prev_flags = 0;
+		a->prev_x = a->prev_y = a->prev_w = a->prev_h = 0;
+		shown = 0;
+		for (f = 1; f <= target; f++) {
+			if (!feh_anim_show_frame(canvas, a, f)) {
+				if (f == 1)
+					return 0;
+				a->frame_count = f - 1;
+				target = f - 1;
+				break;
+			}
+			shown = f;
+		}
+		if (!shown)
+			return 0;
+		a->frame = shown;
+	}
+
+	a->next_time = now + feh_anim_delay_sec(a->frame_delay);
+	return 1;
+}
+
+int feh_anim_toggle_pause(feh_anim *a)
+{
+	if (!a)
+		return 0;
+	a->paused = !a->paused;
+	if (a->paused)
+		a->next_time = 0.0;
+	else
+		a->next_time = feh_get_time() + feh_anim_delay_sec(a->frame_delay);
+	return a->paused;
 }
 
 static Imlib_Image feh_imlib_load_first(const char *path, Imlib_Load_Error *err, int want_anim)

@@ -1160,7 +1160,8 @@ double winwidget_anim_update(void)
 		winwidget w = windows[i];
 		double wait;
 
-		if (!w->anim || !w->visible || w->caption_entry || w->load_job)
+		if (!w->anim || !w->visible || w->caption_entry || w->load_job
+				|| w->anim->paused)
 			continue;
 		if (now == 0.0)
 			now = feh_get_time();
@@ -1453,10 +1454,46 @@ winwidget winwidget_get_from_window(Window win)
 	return(NULL);
 }
 
+static void winwidget_strip_title_markers(char *name)
+{
+	size_t len;
+	char *mark, *p, *q;
+
+	for (;;) {
+		len = strlen(name);
+		if (len >= 9 && strcmp(name + len - 9, " [Paused]") == 0) {
+			name[len - 9] = '\0';
+			continue;
+		}
+		mark = NULL;
+		p = name;
+		while ((p = strstr(p, " [Frame ")) != NULL) {
+			mark = p;
+			p++;
+		}
+		if (mark && mark[8] >= '0' && mark[8] <= '9') {
+			q = mark + 8;
+			while (*q >= '0' && *q <= '9')
+				q++;
+			if (*q == '/') {
+				q++;
+				if (*q >= '0' && *q <= '9') {
+					while (*q >= '0' && *q <= '9')
+						q++;
+					if (*q == ']' && q[1] == '\0') {
+						*mark = '\0';
+						continue;
+					}
+				}
+			}
+		}
+		break;
+	}
+}
+
 void winwidget_rename(winwidget winwid, char *newname)
 {
 	/* newname == NULL -> update current title */
-	char *p_str;
 	char *oldname = winwid->name;
 	char *nextname;
 	int changed;
@@ -1464,18 +1501,22 @@ void winwidget_rename(winwidget winwid, char *newname)
 	if (newname == NULL)
 		newname = oldname ? oldname : "";
 
-	nextname = emalloc(strlen(newname) + 10);
+	nextname = emalloc(strlen(newname) + 64);
 	strcpy(nextname, newname);
+	winwidget_strip_title_markers(nextname);
 
-	if (strlen(nextname) > 9)
-		p_str = nextname + strlen(nextname) - 9;
-	else
-		p_str = nextname;
-
-	if (opt.paused && strcmp(p_str, " [Paused]") != 0)
+	if (opt.paused)
 		strcat(nextname, " [Paused]");
-	else if (!opt.paused && strcmp(p_str, " [Paused]") == 0)
-		*p_str = '\0';
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (winwid->anim && winwid->anim->paused
+			&& winwid->anim->frame_count > 1) {
+		char frame_str[48];
+
+		snprintf(frame_str, sizeof(frame_str), " [Frame %d/%d]",
+				winwid->anim->frame, winwid->anim->frame_count);
+		strcat(nextname, frame_str);
+	}
+#endif
 
 	changed = (!oldname || strcmp(oldname, nextname) != 0);
 	free(oldname);

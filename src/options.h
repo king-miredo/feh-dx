@@ -361,6 +361,9 @@ enum key_action {
 	EVENT_zoom,
 	EVENT_blur,
 	EVENT_rotate,
+	EVENT_prev_frame,
+	EVENT_next_frame,
+	EVENT_toggle_animation,
 	EVENT_LIST_END
 };
 

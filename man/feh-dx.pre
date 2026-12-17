@@ -226,8 +226,14 @@ This is useful for preening a directory.
 .Nm
 can open any format supported by imlib2, most notably jpeg, png,
 pnm, tiff, and bmp.
-The gif format is also supported, but only for static images.
-In case of animations, only the first frame will be shown.
+Animated GIF, APNG and WebP files play automatically.
+Use
+.Qq ,
+and
+.Qq .
+to step backward and forward one frame, and
+.Qq /
+to pause or continue playback.
 .
 .Pp
 .
@@ -2036,7 +2042,7 @@ Zoom out
 .
 Zoom to 100%
 .
-.It Ao space Ac , / , Ao keypad / Ac Bq zoom_fit
+.It Ao space Ac , Ao keypad / Ac Bq zoom_fit
 .
 Zoom to fit the window size.
 In
@@ -2049,6 +2055,19 @@ The right-click menu also provides a
 .Qq Smooth Scaling
 toggle (persisted for the current session across images).
 
+.It , Bq prev_frame
+Step to the previous frame of an animation and pause playback.
+Wraps from the first frame to the last.
+.
+.It . Bq next_frame
+Step to the next frame of an animation and pause playback.
+Wraps from the last frame to the first.
+.
+.It / Bq toggle_animation
+Pause or continue animation playback.
+While an animation is paused, its frame number is shown in the window title,
+and slideshow auto-advance also pauses.
+.
 .It ! Bq zoom_fill
 .
 Zoom to fill the window size like

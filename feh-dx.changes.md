@@ -331,5 +331,21 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   counting, so cache entries and the active animation share one copy.  The
   cache size accounting includes the buffer, and very large buffers are not
   cached if they would exceed half the cache limit.
-- **Docs:** man page updated.  `TODO.txt` cleared of the completed remote
+- **Docs:** man page updated. `TODO.txt` cleared of the completed remote
   animation item.
+
+## Round 14: animation frame stepping
+
+- **Step through animation frames.** `,` steps to the previous frame and `.`
+  steps to the next frame; both pause playback and wrap at the ends.
+  Backward steps rebuild the canvas from frame 1 so disposal and overlay
+  frames look correct; this uses the in-memory encoded file when available.
+- **Playback toggle.** `/` pauses or continues animation playback (it is no
+  longer a `zoom_fit` fallback; Space and keypad `/` remain bound to
+  `zoom_fit`). New key actions: `prev_frame`, `next_frame`,
+  `toggle_animation`.
+- **Frame counter in title.** While an animation is paused, the window title
+  shows ` [Frame N/M]`.
+- **Paused animation pauses the slideshow.** While the displayed animation is
+  paused, the slideshow auto-advance timer does not change images.
+- **Docs:** man page and `--help` updated.

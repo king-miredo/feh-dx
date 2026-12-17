@@ -1570,8 +1570,14 @@ void slideshow_reload_image(winwidget w, int resize, int force_new)
 void cb_slide_timer(void *data)
 {
 	winwidget w = (winwidget) data;
+	int anim_paused = 0;
 
-	if (opt.paused) {
+#ifdef IMLIB_IMAGE_ANIMATED
+	if (w && w->anim && w->anim->paused)
+		anim_paused = 1;
+#endif
+
+	if (opt.paused || anim_paused) {
 		if (opt.slideshow_delay > 0.0)
 			feh_add_timer(cb_slide_timer, w, opt.slideshow_delay,
 					"SLIDE_CHANGE");

@@ -180,6 +180,8 @@ void feh_anim_free(feh_anim * a);
 feh_anim *feh_anim_clone(const feh_anim * src);
 void feh_anim_set_data(feh_anim * a, unsigned char *data, size_t size);
 int feh_anim_step(Imlib_Image canvas, feh_anim * a, double now);
+int feh_anim_step_frame(Imlib_Image canvas, feh_anim * a, int delta, double now);
+int feh_anim_toggle_pause(feh_anim * a);
 feh_anim *feh_anim_from_meta(const char *path, int unlink_file,
 		int frame_count, int frame_delay,
 		int prev_flags, int prev_x, int prev_y, int prev_w, int prev_h,

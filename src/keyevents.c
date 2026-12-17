@@ -29,6 +29,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "filelist.h"
 #include "winwidget.h"
 #include "options.h"
+#include "timers.h"
 #include <termios.h>
 
 struct __fehkey keys[EVENT_LIST_END];
@@ -183,7 +184,7 @@ void init_keyevents(void) {
 	feh_set_kb("zoom_out"  , 0, XK_minus     , 0, XK_KP_Subtract,0, 0);
 	feh_set_kb("zoom_default" , 0, XK_KP_Multiply, 0, XK_asterisk,0, 0);
 	/* feh-dx: Space toggles fit-to-window / 100% */
-	feh_set_kb("zoom_fit"  , 0, XK_space     , 0, XK_KP_Divide , 0, XK_slash);
+	feh_set_kb("zoom_fit"  , 0, XK_space     , 0, XK_KP_Divide , 0, 0);
 	feh_set_kb("zoom_fill" , 0, XK_exclam    , 0, 0            , 0, 0);
 	feh_set_kb("size_to_image" , 0, XK_w      , 0, 0            , 0, 0);
 	feh_set_kb("render"    , 0, XK_KP_Begin  , 0, XK_R         , 0, 0);
@@ -215,6 +216,9 @@ void init_keyevents(void) {
 	feh_set_kb("zoom" , 0, 0, 0, 0, 0, 0);
 	feh_set_kb("blur" , 0, 0, 0, 0, 0, 0);
 	feh_set_kb("rotate" , 0, 0, 0, 0, 0, 0);
+	feh_set_kb("prev_frame" , 0, XK_comma, 0, 0, 0, 0);
+	feh_set_kb("next_frame" , 0, XK_period, 0, 0, 0, 0);
+	feh_set_kb("toggle_animation" , 0, XK_slash, 0, 0, 0, 0);
 
 	home = getenv("HOME");
 	confhome = getenv("XDG_CONFIG_HOME");
@@ -909,6 +913,28 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		/* We need to re-render the image to update the info string immediately. */
 		winwidget_render_image(winwid, 0, 0);
 	}
+#ifdef IMLIB_IMAGE_ANIMATED
+	else if (feh_is_kp(EVENT_prev_frame, state, keysym, button)) {
+		if (winwid->anim
+				&& feh_anim_step_frame(winwid->im, winwid->anim, -1, feh_get_time())) {
+			winwidget_clear_view_cache(winwid);
+			winwidget_render_image(winwid, 0, 0);
+		}
+	}
+	else if (feh_is_kp(EVENT_next_frame, state, keysym, button)) {
+		if (winwid->anim
+				&& feh_anim_step_frame(winwid->im, winwid->anim, 1, feh_get_time())) {
+			winwidget_clear_view_cache(winwid);
+			winwidget_render_image(winwid, 0, 0);
+		}
+	}
+	else if (feh_is_kp(EVENT_toggle_animation, state, keysym, button)) {
+		if (winwid->anim) {
+			feh_anim_toggle_pause(winwid->anim);
+			winwidget_render_image(winwid, 0, 0);
+		}
+	}
+#endif
 	else if (feh_is_kp(EVENT_save_image, state, keysym, button)) {
 		slideshow_save_image(winwid);
 	}
