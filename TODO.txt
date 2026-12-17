@@ -6,9 +6,6 @@ stuff I want done, whether soon or at some point
 
 ## TODO list (note to agent - don't do these without being told, but you can and should clear items off of this as you finish them):
 
-* all the new stuff we've added has configurable keybinds, right (eg, you should be able to remap the fit/100% toggle to something other than spacebar in the config)
-* check that the docs actually match what the code does (this needs to be an active discussion for what we should do about each part if it differs)
-* general sanity check across the codebase at some point
 * high framerate gif playback can slow down at large zoom, fix
 
 ---

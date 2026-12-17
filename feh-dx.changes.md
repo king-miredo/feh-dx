@@ -438,3 +438,17 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   rescans in the background thread (reusing the startup scanner), keeps the
   current image visible, shows "Rescanning..." in the status line, and reuses
   the async reload path.
+
+## Round 20: audit batch 4 (code sanity)
+
+- **Caption Backspace guard.** Backspace on a NULL or empty caption no longer
+  steps before the string and corrupts memory.
+- **Thumbnail random guard.** The random key in thumbnail mode no longer
+  divides by zero when the list has one file.
+- **Background timers while paused.** Timer gating now checks the whole timer
+  list and keeps `SCAN_POLL`, `RELOAD_SCAN_POLL`, `PRELOAD_START`,
+  `PRELOAD_POLL`, and `LOAD_ORPHAN_REAP` running while paused or dragging.
+- **Inotify safety.** `inotify_fd` defaults to -1, select checks require
+  `auto_reload`, and the handler skips windows with no file and empty event
+  names.
+- **`TODO.txt`:** cleared the keybind, docs-match, and general sanity items.

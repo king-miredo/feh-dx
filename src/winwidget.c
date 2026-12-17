@@ -1116,7 +1116,9 @@ void feh_event_handle_inotify(void)
                 if (event->mask & IN_IGNORED) {
                     D(("inotify watch was implicitly removed\n"));
                     windows[j]->inotify_wd = -1;
-                } else if (event->mask & (IN_CLOSE_WRITE | IN_MOVED_TO)) {
+                } else if ((event->mask & (IN_CLOSE_WRITE | IN_MOVED_TO))
+                        && (event->len > 0)
+                        && windows[j]->file && windows[j]->file->data) {
                     if (strcmp(event->name, FEH_FILE(windows[j]->file->data)->name) == 0) {
                         D(("inotify says file changed\n"));
                         slideshow_reload_image(windows[j], 0, 0);

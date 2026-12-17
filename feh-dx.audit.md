@@ -66,9 +66,25 @@ user, then recorded here with its decision and fix status.
 - `--reload` still uses the old synchronous rebuild for `--filelist` and for
   non-slideshow windows.
 
+## Batch 4: general code sanity checks
+
+| # | Finding | Decision | Status |
+|---|---------|----------|--------|
+| 1 | Caption Backspace on an empty caption wrapped `cpos` and wrote before the string | Ignore Backspace when the caption is NULL or empty | Fixed |
+| 2 | Random key in thumbnail mode divided by zero when `filelist_len == 1` | Only pick a random target when there is more than one file | Fixed |
+| 3 | Paused or dragging viewer blocked `RELOAD_SCAN_POLL`, `LOAD_ORPHAN_REAP`, and `PRELOAD_POLL`, and only the first timer name was checked | Run background timers independent of pause and check the whole timer list | Fixed |
+| 4 | Inotify code tested `inotify_fd` without `auto_reload`, default fd was 0, and the handler dereferenced `window->file` unchecked | Default `inotify_fd` to -1, guard with `auto_reload`, and skip windows without a file or with an empty event name | Fixed |
+
+### Notes from batch 4
+
+- All key actions are configurable through the keys file. Menu-only options
+  without key actions: `Show Keybindings`, `Keep HTTP Files`, and the Slideshow
+  Delay / On Last Slide radios.
+- Still open: high framerate GIF slowdown at large zoom, and the `--zoom
+  PERCENT` behavior question from batch 1.
+
 ## Next review areas
 
-- Menu actions and labels (beyond key hints).
-- Option defaults and option interactions.
-- Window sizing and zoom behavior (including the `--zoom` question above).
-- General code sanity checks.
+- High framerate GIF playback slowdown at large zoom (needs profiling).
+- `--zoom PERCENT` behavior (open from batch 1).
+- `--thumbnails` on recursive folders (see `TODO.txt`).

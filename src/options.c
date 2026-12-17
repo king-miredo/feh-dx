@@ -79,6 +79,7 @@ void init_parse_options(int argc, char **argv)
 	opt.preload_next = 1;          /* feh-dx: decode the next image in the background */
 #ifdef HAVE_INOTIFY
 	opt.auto_reload = 1;
+	opt.inotify_fd = -1;
 #endif				/* HAVE_INOTIFY */
 #ifdef HAVE_LIBXINERAMA
 	/* if we're using xinerama, then enable it by default */

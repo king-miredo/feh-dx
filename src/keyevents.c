@@ -632,10 +632,12 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 			 */
 			;
 			char *caption = FEH_FILE(winwid->file->data)->caption;
-			size_t cpos = strlen(caption);
-			while (--cpos && (caption[cpos] & 0x80) && !(caption[cpos] & 0x40)) {}
-			caption[cpos] = '\0';
-			winwidget_render_image_cached(winwid);
+			if (caption && *caption) {
+				size_t cpos = strlen(caption);
+				while (--cpos && (caption[cpos] & 0x80) && !(caption[cpos] & 0x40)) {}
+				caption[cpos] = '\0';
+				winwidget_render_image_cached(winwid);
+			}
 			break;
 		default:
 			/* append to caption */
@@ -870,9 +872,10 @@ void feh_event_handle_generic(winwidget winwid, unsigned int state, KeySym keysy
 		opt.hide_pointer = !opt.hide_pointer;
 	}
 	else if (feh_is_kp(EVENT_jump_random, state, keysym, button)) {
-		if (winwid->type == WIN_TYPE_THUMBNAIL)
-			feh_thumbnail_select_next(winwid, random() % (filelist_len - 1));
-		else
+		if (winwid->type == WIN_TYPE_THUMBNAIL) {
+			if (filelist_len > 1)
+				feh_thumbnail_select_next(winwid, random() % (filelist_len - 1));
+		} else
 			slideshow_change_image(winwid, SLIDE_RAND, 1);
 	}
 	else if (feh_is_kp(EVENT_randomize, state, keysym, button)) {

@@ -131,6 +131,27 @@ static void feh_process_signal(void)
 	}
 }
 
+/* Background timers must keep running while paused or during a drag. */
+static int feh_timer_should_run(void)
+{
+	fehtimer ft;
+
+	if (((opt.mode == MODE_NORMAL) && !opt.paused) || feh_load_job_active())
+		return 1;
+
+	for (ft = first_timer; ft; ft = ft->next) {
+		if (!ft->name)
+			continue;
+		if (!strcmp(ft->name, "SCAN_POLL")
+				|| !strcmp(ft->name, "RELOAD_SCAN_POLL")
+				|| !strcmp(ft->name, "PRELOAD_START")
+				|| !strcmp(ft->name, "PRELOAD_POLL")
+				|| !strcmp(ft->name, "LOAD_ORPHAN_REAP"))
+			return 1;
+	}
+	return 0;
+}
+
 /* Return 0 to stop iterating, 1 if ok to continue. */
 int feh_main_iteration(int block)
 {
@@ -216,10 +237,7 @@ int feh_main_iteration(int block)
 	/* Don't do timers if we're zooming/panning/etc or if we are paused.
 	 * feh-dx: except while a background scan or image load is in progress, so
 	 * the viewer keeps updating (and eventually finalizes) even when paused. */
-	if (ft && (((opt.mode == MODE_NORMAL) && !opt.paused)
-				|| feh_load_job_active()
-				|| (ft->name && (!strcmp(ft->name, "SCAN_POLL")
-					|| !strcmp(ft->name, "PRELOAD_START"))))) {
+	if (ft && feh_timer_should_run()) {
 		int timer_is_earliest = 1;
 		double wait_time;
 
@@ -277,7 +295,8 @@ int feh_main_iteration(int block)
 			else if ((count > 0) && control_via_stdin && (FD_ISSET(STDIN_FILENO, &fdset)))
 				feh_event_handle_stdin();
 #ifdef HAVE_INOTIFY
-			else if ((count > 0) && (FD_ISSET(opt.inotify_fd, &fdset)))
+			else if ((count > 0) && opt.auto_reload
+					&& (FD_ISSET(opt.inotify_fd, &fdset)))
                 feh_event_handle_inotify();
 #endif
 		}
@@ -299,7 +318,8 @@ int feh_main_iteration(int block)
 			else if ((count > 0) && control_via_stdin && (FD_ISSET(STDIN_FILENO, &fdset)))
 				feh_event_handle_stdin();
 #ifdef HAVE_INOTIFY
-			else if ((count > 0) && (FD_ISSET(opt.inotify_fd, &fdset)))
+			else if ((count > 0) && opt.auto_reload
+					&& (FD_ISSET(opt.inotify_fd, &fdset)))
                 feh_event_handle_inotify();
 #endif
 		}
@@ -316,7 +336,8 @@ int feh_main_iteration(int block)
 			else if ((count > 0) && control_via_stdin && (FD_ISSET(STDIN_FILENO, &fdset)))
 				feh_event_handle_stdin();
 #ifdef HAVE_INOTIFY
-			else if ((count > 0) && (FD_ISSET(opt.inotify_fd, &fdset)))
+			else if ((count > 0) && opt.auto_reload
+					&& (FD_ISSET(opt.inotify_fd, &fdset)))
                 feh_event_handle_inotify();
 #endif
 		}
