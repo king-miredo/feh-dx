@@ -344,6 +344,7 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   longer a `zoom_fit` fallback; Space and keypad `/` remain bound to
   `zoom_fit`). New key actions: `prev_frame`, `next_frame`,
   `toggle_animation`.
+- **Source tarball script.** `scripts/make-source-tarball.sh` packs the git-tracked files (with local edits) into `feh-dx-source.tar.gz` under a `feh-dx/` folder, so you can build on other machines.
 - **Frame counter in title.** While an animation is paused, the window title
   shows ` [Frame N/M]`.
 - **Paused animation pauses the slideshow.** While the displayed animation is
