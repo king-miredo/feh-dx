@@ -8,6 +8,8 @@ There are a bunch of things that always bothered me about feh, so I went and cha
 
 The original readme for feh-reloaded is at the bottom of this file. See `COPYING` for the license.
 
+feh-dx is a fork. Please do not send feh-dx bugs, feature requests, or support questions to the upstream feh or feh-reloaded developers. Report them to miredo <miredo@cock.li> instead.
+
 ## Changes
 
 * images fit to window area by default

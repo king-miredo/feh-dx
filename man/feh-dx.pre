@@ -2618,15 +2618,23 @@ window slightly too large.
 .
 .Ss REPORTING BUGS
 .
-If you find a bug, please report it to
-.Aq derf+feh@finalrewind.org
-or via
-.Aq https://github.com/derf/feh/issues .
+.Nm
+is a fork of feh
+.Pq via feh-reloaded .
+The feh and feh-reloaded developers did not write
+.Nm
+and cannot help with it.
+Do not report feh-dx bugs, feature requests or support questions to them
+or to their issue trackers.
 .
 .Pp
 .
-Please include the feh version
-.Aq the output of Qq feh \-\-version ,
+Report
+.Nm
+bugs to the feh-dx maintainer, miredo
+.Aq miredo@cock.li .
+Please include the feh-dx version
+.Aq the output of Qq feh-dx \-\-version ,
 steps to reproduce the bug and, if necessary, images to reproduce it.
 Note that
 .Nm
@@ -2674,17 +2682,23 @@ and licensed under the SIL Open Font License, Version 1.1.
 .
 .Pp
 .
-Current developer: Birte Friesel
+The following credits are for the upstream feh project that
+.Nm
+is based on.
+.
+.Pp
+.
+Current feh developer: Birte Friesel
 .Aq derf@finalrewind.org
 .
 .Pp
 .
-Original author
+Original feh author
 .Pq no longer developing :
 Tom Gilbert
 .Aq feh_sucks@linuxbrit.co.uk
 .
 .Pp
 .
-Website:
+Upstream feh website:
 https://feh.finalrewind.org

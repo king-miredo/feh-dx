@@ -262,4 +262,7 @@ This program is free software, see the file COPYING for licensing info.
 Copyright Tom Gilbert (and various contributors) 1999-2003.
 Copyright Birte Kristina Friesel (and various contributors) 2010-2020.
 
-Homepage: http://feh.finalrewind.org
+feh-dx is a fork of feh. Do not report feh-dx bugs or requests to the
+upstream feh or feh-reloaded developers.
+Report feh-dx bugs to <miredo@cock.li>.
+Upstream feh homepage: http://feh.finalrewind.org
