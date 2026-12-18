@@ -86,6 +86,7 @@ OPTIONS
  -i, --index               Create an index print of all images
      --info CMD            Run CMD and show its output in the image window
  -t, --thumbnails          Show images in a scrolling thumbnail grid
+                           (File > Thumbnails or t switches to it from a viewer)
  -P, --cache-thumbnails    Enable thumbnail caching for the grid.
                            Only works with thumbnails <= 1024 pixels
  -J, --thumb-redraw N      Accepted for compatibility; ignored by the grid
@@ -248,8 +249,9 @@ THUMBNAIL GRID
  <PAGEUP>/<PAGEDOWN>     Move up/down through the grid
  <HOME>/<END>            Select first/last thumbnail
  <RETURN>/<KP ENTER>     Open selected image (or run --action when set)
- t                       Show viewer for selected image; in viewer, show grid
+ t                       Switch the same window between grid and viewer
  r                       Rescan the folder
+ Long labels wrap; long file names split across lines to keep tiles compact
  <DELETE>/<CTRL+DELETE>  Remove/delete selected image
  Left click              Select tile; double-click opens it
  Right click             Select tile under pointer and open menu

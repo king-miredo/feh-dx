@@ -354,8 +354,8 @@ option.
 .Pp
 .
 Automatic reload is not supported in montage, index, or thumbnail mode.
-A viewer window opened from the thumbnail grid keeps auto-reload support
-while it is visible.
+A viewer opened from the thumbnail grid keeps auto-reload support
+while the viewer is shown.
 .
 .It Cm \-\-auto\-rotate
 .
@@ -1109,23 +1109,30 @@ Thumbnails default to 60 pixels, and
 .Cm \-\-index\-info
 labels default to
 .Qq %n .
+Long labels wrap at the label width; single long file names are broken
+across lines so one name cannot widen a tile.
 .
 .Pp
 .
 Left click selects a tile; double-click or
 .Aq Return
-opens the selected image in a linked viewer.
+opens the selected image in the viewer using the same window.
 Right click selects the tile under the pointer and opens the grid menu
 (an empty-area click keeps the current selection).
 The mouse wheel scrolls vertically; hover does nothing.
-The viewer and grid share one filelist.
-Closing one window reveals the other if it exists.
+The viewer and grid share one window, one filelist, and the selection.
 Use
 .Cm grid_*
 keys to move and open tiles,
 .Cm toggle_thumbnails
-(default: t)
-to swap between grid and viewer,
+(default: t),
+or File
+.Pq Thumbnails
+to switch the same window between grid and viewer.
+A normal slideshow window also has File
+.Pq Thumbnails
+so the grid can be opened without starting with
+.Cm \-t .
 .Cm r
 or the menu to rescan the folder,
 and Delete / Ctrl+Delete to remove or delete the selected image.
@@ -1899,8 +1906,8 @@ Enable/Disable automatic window resize when changing images.
 .
 .It t Bq toggle_thumbnails
 .
-In the thumbnail grid, hide it and show the viewer for the selected image.
-In a viewer opened from the grid, hide it and show the grid.
+In the thumbnail grid, switch the window to the viewer for the selected image.
+In a viewer, switch the same window to the thumbnail grid.
 .
 .It Ao Left Ac Bq grid_left
 .

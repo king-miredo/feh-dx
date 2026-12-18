@@ -96,7 +96,8 @@ user, then recorded here with its decision and fix status.
 
 - Kept `--index` and `--montage` unchanged.
 - Grid cache stays off by default and `-P` enables it (up to 1024 px).
-- Grid does not auto-refresh on file changes; the linked viewer keeps inotify reload.
+- Grid does not auto-refresh on file changes; the viewer mode keeps inotify reload.
+- Round 22: grid and viewer share one window; long labels wrap without widening tiles; File > Thumbnails works in normal slideshows.
 
 ## Next review areas
 

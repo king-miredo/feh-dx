@@ -497,3 +497,22 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 - **Docs and TODO.** Updated `help.raw`, man page, and audit notes. Cleared the
   recursive `--thumbnails` item from `TODO.txt`.
 
+## Round 22: compact grid labels and single-window grid/viewer
+
+- **Compact long labels.** Grid labels now use a grid-specific wrapper that
+  wraps at the label width and breaks long unbroken file names at character
+  boundaries. Both label measurement and drawing use the same wrapper, so long
+  filenames wrap onto multiple lines instead of widening grid cells.
+- **One window for grid and viewer.** The thumbnail grid and its viewer now
+  share one window. Switching to the viewer changes the window type and mode in
+  place; switching back to the grid reuses the same window and keeps selection,
+  filelist, fullscreen state, and geometry. The hidden second viewer window and
+  grid/viewer reveal-on-close swap were removed. Active loads, preloads,
+  inotify watches, and slideshow timers are stopped while the grid is shown,
+  and a pending initial scan can finish into the grid without loading an image.
+- **Thumbnail menu in normal slideshow.** File > Thumbnails is always available
+  in the slideshow File menu (not only with `-t`), and opens the grid in the
+  current window. `t`/toggle_thumbnails switches the same window both ways.
+- **Docs.** Updated man page and `help.raw` for grid labels, single-window
+  switching, and the Thumbnails menu entry.
+

@@ -60,7 +60,8 @@ typedef struct grid_state {
 	int initialized;
 	int configured;
 	winwidget win;
-	winwidget viewer;
+	int viewer_mode;
+	int viewer_title_from_grid;
 	grid_cell *cells;
 	int n_cells;
 	int selected;
@@ -90,6 +91,9 @@ static char *cache_dir = NULL;
 static void cb_grid_tile_poll(void *data);
 static void cb_grid_scan_poll(void *data);
 static void grid_show_viewer_at(feh_file *file);
+static int grid_label_wrap_width(void);
+static gib_list *grid_wrap_label_lines(const char *text, int max_width);
+static void grid_label_dim(feh_file *file, int *w, int *h);
 
 static void grid_focus_window(winwidget w)
 {
@@ -101,6 +105,7 @@ static void grid_focus_window(winwidget w)
 
 static char *thumbnail_get_prefix(void);
 static void thumbnail_setup_thumbnail_dir(void);
+static void thumbnail_ensure_config(void);
 
 static int grid_columns(winwidget w, int *cols, int *offset_x)
 {
@@ -223,7 +228,7 @@ static void grid_clear_cells(void)
 	}
 	g.n_cells = 0;
 	g.selected = -1;
-	if (g.win)
+	if (g.win && !g.viewer_mode)
 		g.win->file = NULL;
 }
 
@@ -277,16 +282,17 @@ static void grid_set_selected(int idx)
 {
 	if (idx < 0 || idx >= g.n_cells) {
 		g.selected = -1;
-		if (g.win) {
+		if (g.win && !g.viewer_mode) {
 			g.win->file = NULL;
 			current_file = NULL;
 		}
 		return;
 	}
 	g.selected = idx;
-	if (g.win)
+	if (g.win && !g.viewer_mode)
 		g.win->file = g.cells[idx].node;
-	current_file = g.cells[idx].node;
+	if (!g.viewer_mode)
+		current_file = g.cells[idx].node;
 }
 
 static void grid_measure_cells(void)
@@ -298,7 +304,7 @@ static void grid_measure_cells(void)
 	if (opt.index_info && opt.index_info[0] && grid_font) {
 		for (i = 0; i < g.n_cells; i++) {
 			int fw = 0, fh = 0;
-			get_index_string_dim(g.cells[i].file, grid_font, &fw, &fh);
+			grid_label_dim(g.cells[i].file, &fw, &fh);
 			if (fw > max_w)
 				max_w = fw;
 			if (fh > max_h)
@@ -367,6 +373,176 @@ static int grid_label_wrap_width(void)
 	return w * 3;
 }
 
+static int grid_utf8_char_len(const char *s)
+{
+	unsigned char c = (unsigned char) *s;
+
+	if (c < 0x80)
+		return 1;
+	if ((c & 0xE0) == 0xC0 && s[1] && (s[1] & 0xC0) == 0x80)
+		return 2;
+	if ((c & 0xF0) == 0xE0 && s[1] && s[2] && (s[1] & 0xC0) == 0x80
+			&& (s[2] & 0xC0) == 0x80)
+		return 3;
+	if ((c & 0xF8) == 0xF0 && s[1] && s[2] && s[3]
+			&& (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80
+			&& (s[3] & 0xC0) == 0x80)
+		return 4;
+	return 1;
+}
+
+/* Wrap grid labels by word, and break single long words (such as file names
+ * without spaces) at character boundaries so they cannot widen grid cells. */
+static void grid_wrap_label_paragraph(const char *p, int max_width,
+		gib_list **lines)
+{
+	char *line;
+	char *word;
+	int line_w = 0, word_w, space_w;
+	int tw = 0, mw = 0;
+	const char *q = p;
+
+	line = emalloc(strlen(p) + 2);
+	line[0] = '\0';
+	if (!*p) {
+		*lines = gib_list_add_end(*lines, estrdup(""));
+		free(line);
+		return;
+	}
+
+	gib_imlib_get_text_size(grid_font, "M M", NULL, &tw, NULL,
+			IMLIB_TEXT_TO_RIGHT);
+	gib_imlib_get_text_size(grid_font, "M", NULL, &mw, NULL,
+			IMLIB_TEXT_TO_RIGHT);
+	space_w = tw - 2 * mw;
+	if (space_w < 0)
+		space_w = 0;
+
+	while (*q) {
+		const char *start;
+
+		while (*q == ' ')
+			q++;
+		if (!*q)
+			break;
+		start = q;
+		while (*q && *q != ' ')
+			q++;
+		word = emalloc(q - start + 1);
+		memcpy(word, start, q - start);
+		word[q - start] = '\0';
+		gib_imlib_get_text_size(grid_font, word, NULL, &word_w, NULL,
+				IMLIB_TEXT_TO_RIGHT);
+
+		if (line[0] && line_w + space_w + word_w <= max_width) {
+			strcat(line, " ");
+			strcat(line, word);
+			line_w += space_w + word_w;
+		} else if (!line[0] && word_w <= max_width) {
+			strcpy(line, word);
+			line_w = word_w;
+		} else {
+			if (line[0]) {
+				*lines = gib_list_add_end(*lines, estrdup(line));
+				line[0] = '\0';
+				line_w = 0;
+			}
+			if (word_w <= max_width) {
+				strcpy(line, word);
+				line_w = word_w;
+			} else {
+				char *ch = word;
+				while (*ch) {
+					int clen = grid_utf8_char_len(ch);
+					char saved = ch[clen];
+					size_t ll = strlen(line);
+
+					ch[clen] = '\0';
+					memcpy(line + ll, ch, clen);
+					line[ll + clen] = '\0';
+					gib_imlib_get_text_size(grid_font, line,
+							NULL, &line_w, NULL,
+							IMLIB_TEXT_TO_RIGHT);
+					if (line_w > max_width && ll > 0) {
+						line[ll] = '\0';
+						*lines = gib_list_add_end(*lines,
+								estrdup(line));
+						memcpy(line, ch, clen);
+						line[clen] = '\0';
+						gib_imlib_get_text_size(grid_font,
+								line, NULL, &line_w, NULL,
+								IMLIB_TEXT_TO_RIGHT);
+					}
+					ch[clen] = saved;
+					ch += clen;
+				}
+			}
+		}
+		free(word);
+	}
+	if (line[0])
+		*lines = gib_list_add_end(*lines, estrdup(line));
+	free(line);
+}
+
+static gib_list *grid_wrap_label_lines(const char *text, int max_width)
+{
+	gib_list *lines = NULL;
+	char *copy, *p, *nl;
+
+	if (!text)
+		return NULL;
+	copy = estrdup((char *) text);
+	p = copy;
+	for (;;) {
+		nl = strchr(p, '\n');
+		if (nl)
+			*nl = '\0';
+		grid_wrap_label_paragraph(p, max_width, &lines);
+		if (!nl)
+			break;
+		p = nl + 1;
+	}
+	free(copy);
+	return lines;
+}
+
+static void grid_label_lines_dim(gib_list *lines, int *w, int *h)
+{
+	gib_list *line;
+	int lw, lh, max_w = 0, total_h = 0;
+
+	for (line = lines; line; line = line->next) {
+		if (!line->data)
+			continue;
+		gib_imlib_get_text_size(grid_font, (char *) line->data, NULL,
+				&lw, &lh, IMLIB_TEXT_TO_RIGHT);
+		if (lw > max_w)
+			max_w = lw;
+		total_h += lh + 2;
+	}
+	*w = max_w;
+	*h = total_h;
+}
+
+static void grid_label_dim(feh_file *file, int *w, int *h)
+{
+	char *tmp;
+	gib_list *lines;
+
+	*w = 0;
+	*h = 0;
+	if (!opt.index_info || !opt.index_info[0] || !grid_font || !file)
+		return;
+	tmp = create_index_string(file);
+	if (!tmp)
+		return;
+	lines = grid_wrap_label_lines(tmp, grid_label_wrap_width());
+	free(tmp);
+	grid_label_lines_dim(lines, w, h);
+	gib_list_free_and_data(lines);
+}
+
 static void grid_draw_text_lines(Imlib_Image canvas,
 		feh_file *file, int x, int y, int cell_w)
 {
@@ -380,7 +556,7 @@ static void grid_draw_text_lines(Imlib_Image canvas,
 	tmp = create_index_string(file);
 	if (!tmp)
 		return;
-	lines = feh_wrap_string(tmp, grid_label_wrap_width(), grid_font, NULL);
+	lines = grid_wrap_label_lines(tmp, grid_label_wrap_width());
 	free(tmp);
 
 	for (line = lines; line; line = line->next) {
@@ -530,7 +706,7 @@ static void cb_grid_tile_poll(void *data)
 	winwidget w = (winwidget) data;
 	int i, changed = 0, active = 0;
 
-	if (!g.initialized || w != g.win || !w || !w->visible)
+	if (!g.initialized || w != g.win || !w || !w->visible || g.viewer_mode)
 		return;
 
 	for (i = 0; i < g.n_cells; i++) {
@@ -579,7 +755,7 @@ void feh_thumbnail_prepare_render(winwidget w)
 	int cols, off, row_h, first_row, last_row, first_idx, last_idx;
 	int i, need_canvas;
 
-	if (!g.initialized || w != g.win || !w)
+	if (!g.initialized || w != g.win || !w || g.viewer_mode)
 		return;
 
 	grid_clamp_scroll(w);
@@ -723,7 +899,7 @@ int feh_thumbnail_mouse_press(winwidget w, unsigned int button,
 
 void feh_thumbnail_scroll(int rows)
 {
-	if (!g.initialized || !g.win)
+	if (!g.initialized || !g.win || g.viewer_mode)
 		return;
 	g.scroll += rows * grid_row_height();
 	grid_clamp_scroll(g.win);
@@ -879,40 +1055,39 @@ void feh_thumbnail_grid_open(void)
 
 static void grid_show_viewer_at(feh_file *file)
 {
-	winwidget viewer;
+	winwidget w;
 	gib_list *node;
 
-	if (!g.initialized || !file)
+	if (!g.initialized || !g.win || !file)
 		return;
 	node = gib_list_find_by_data(filelist, file);
 	if (!node)
 		return;
-	if (!g.viewer) {
-		g.viewer = winwidget_create_loading();
-		if (!g.viewer)
-			return;
-		g.viewer->thumb_viewer = 1;
-	}
-	viewer = g.viewer;
+	w = g.win;
 
-	if (g.win && g.win->visible) {
-		winwidget_hide(g.win);
-		grid_cancel_cell_jobs();
-	}
-
-	slideshow_window_closing(viewer);
+	grid_cancel_cell_jobs();
+	slideshow_window_closing(w);
 #ifdef HAVE_INOTIFY
-	winwidget_inotify_remove(viewer);
+	winwidget_inotify_remove(w);
 #endif
-	winwidget_free_image(viewer);
-	viewer->file = NULL;
+	winwidget_free_image(w);
+	winwidget_reset_image(w);
+	winwidget_set_status(w, NULL);
+	w->file = NULL;
 	current_file = NULL;
 
-	viewer->file = node;
+	g.viewer_mode = 1;
+	w->type = WIN_TYPE_SLIDESHOW;
+	w->thumb_viewer = g.viewer_title_from_grid ? 1 : 0;
+	w->mode = MODE_NORMAL;
+	opt.mode = MODE_NORMAL;
+	w->file = node;
 	current_file = node;
-	winwidget_show(viewer);
-	grid_focus_window(viewer);
-	slideshow_reload_image(viewer, 1, 0);
+	grid_focus_window(w);
+	slideshow_reload_image(w, 1, 0);
+	if (opt.slideshow_delay > 0.0)
+		feh_add_timer(cb_slide_timer, w, opt.slideshow_delay,
+				"SLIDE_CHANGE");
 }
 
 void feh_thumbnail_show_selected(void)
@@ -940,11 +1115,31 @@ static void grid_create_window(void)
 	g.win = winwidget_create_thumbnail();
 	if (!g.win)
 		return;
+	g.viewer_mode = 0;
+	g.viewer_title_from_grid = 1;
 	winwidget_rename(g.win, PACKAGE " [thumbnails]");
+}
+
+static void thumbnail_prepare_state(void)
+{
+	if (!g.initialized) {
+		memset(&g, 0, sizeof(g));
+		g.initialized = 1;
+		g.selected = -1;
+		g.last_click_index = -1;
+		g.last_click_button = 0;
+		g.viewer_mode = 0;
+		g.viewer_title_from_grid = 1;
+	}
+	thumbnail_ensure_config();
+	opt.slideshow = 1;
+	mode = "thumbnail";
 }
 
 void feh_thumbnail_toggle(winwidget from)
 {
+	char *wanted = NULL;
+
 	if (!from)
 		return;
 	if (from->type == WIN_TYPE_THUMBNAIL) {
@@ -954,52 +1149,61 @@ void feh_thumbnail_toggle(winwidget from)
 	if (from->type != WIN_TYPE_SLIDESHOW)
 		return;
 
-	if (!g.initialized)
-		init_thumbnail_mode();
-
-	grid_create_window();
-	if (!g.win)
-		return;
-
-	g.viewer = from;
-	from->thumb_viewer = 1;
+	if (!g.initialized) {
+		thumbnail_prepare_state();
+		g.viewer_title_from_grid = from->thumb_viewer ? 1 : 0;
+	} else {
+		thumbnail_ensure_config();
+		g.viewer_title_from_grid = from->thumb_viewer ? 1 : 0;
+	}
+	g.win = from;
+	g.viewer_mode = 0;
+	from->thumb_viewer = 0;
 	opt.thumbs = 1;
 	opt.slideshow = 1;
 	g.waiting_viewer_scan = 0;
 
+	if (from->file && from->file->data)
+		wanted = estrdup(FEH_FILE(from->file->data)->filename);
+	else if (g.selected >= 0 && g.selected < g.n_cells &&
+			g.cells[g.selected].file)
+		wanted = estrdup(g.cells[g.selected].file->filename);
+
+	slideshow_window_closing(from);
+	feh_remove_timer_by_name("SLIDE_CHANGE");
+	feh_remove_timer_by_name("GRID_SCAN_POLL");
+#ifdef HAVE_INOTIFY
+	winwidget_inotify_remove(from);
+#endif
+	winwidget_free_image(from);
+	winwidget_reset_image(from);
+	from->file = NULL;
+	current_file = NULL;
+	from->type = WIN_TYPE_THUMBNAIL;
+	from->mode = MODE_NORMAL;
+	opt.mode = MODE_NORMAL;
+	winwidget_rename(from, PACKAGE " [thumbnails]");
+
 	if (feh_scan_pending()) {
 		/* The viewer's scanner still owns the file list. */
-		feh_remove_timer_by_name("GRID_SCAN_POLL");
 		grid_clear_cells();
 		grid_measure_cells();
 		g.waiting_viewer_scan = 1;
 		g.scanning = 0;
 		g.scan_prepares = 0;
 		g.initial_scan = 0;
-		winwidget_set_status(g.win, "Scanning...");
+		winwidget_set_status(from, "Scanning...");
 	} else {
-		const char *wanted = NULL;
-		feh_file *cur = NULL;
-		if (from->file && from->file->data)
-			cur = FEH_FILE(from->file->data);
-		if (cur)
-			wanted = cur->filename;
-		else if (g.selected >= 0 && g.selected < g.n_cells)
-			wanted = g.cells[g.selected].file->filename;
 		grid_build_cells(wanted, 0, 0);
-		winwidget_set_status(g.win, NULL);
+		winwidget_set_status(from, NULL);
 	}
+	free(wanted);
 
-	winwidget_hide(from);
-#ifdef HAVE_INOTIFY
-	winwidget_inotify_remove(from);
-#endif
-	slideshow_preload_cancel();
-
-	winwidget_render_image(g.win, 0, 0);
-	winwidget_show(g.win);
-	grid_focus_window(g.win);
-	winwidget_render_image(g.win, 0, 0);
+	grid_focus_window(from);
+	winwidget_render_image(from, 0, 0);
+	if (!from->visible)
+		winwidget_show(from);
+	winwidget_render_image(from, 0, 0);
 }
 
 static void grid_update_scan_status(winwidget w)
@@ -1175,16 +1379,7 @@ static void thumbnail_ensure_config(void)
 
 void init_thumbnail_mode(void)
 {
-	memset(&g, 0, sizeof(g));
-	g.initialized = 1;
-	g.selected = -1;
-	g.last_click_index = -1;
-	g.last_click_button = 0;
-
-	thumbnail_ensure_config();
-
-	opt.slideshow = 1;
-	mode = "thumbnail";
+	thumbnail_prepare_state();
 
 	grid_create_window();
 	if (!g.win)
@@ -1231,15 +1426,15 @@ void init_thumbnail_mode(void)
 
 static void grid_clear_viewer_for_remove(void)
 {
-	if (!g.viewer)
+	if (!g.win || !g.viewer_mode)
 		return;
-	slideshow_window_closing(g.viewer);
+	slideshow_window_closing(g.win);
 #ifdef HAVE_INOTIFY
-	winwidget_inotify_remove(g.viewer);
+	winwidget_inotify_remove(g.win);
 #endif
-	winwidget_free_image(g.viewer);
-	g.viewer->file = NULL;
-	winwidget_set_status(g.viewer, NULL);
+	winwidget_free_image(g.win);
+	g.win->file = NULL;
+	winwidget_set_status(g.win, NULL);
 }
 
 void feh_thumbnail_remove_selected(int do_delete)
@@ -1357,14 +1552,21 @@ void feh_thumbnail_sort_changed(int jump_first)
 		grid_set_selected(0);
 	free(sel);
 	g.pending_reveal = 1;
-	winwidget_render_image(g.win, 0, 0);
+	if (!g.viewer_mode)
+		winwidget_render_image(g.win, 0, 0);
+}
+
+int feh_thumbnail_scan_took_over(winwidget w)
+{
+	return g.initialized && g.win && w == g.win && !g.viewer_mode
+		&& w->type == WIN_TYPE_THUMBNAIL && g.waiting_viewer_scan;
 }
 
 void feh_thumbnail_viewer_changed(winwidget w, gib_list *node)
 {
 	int idx;
 
-	if (!g.initialized || !g.win || w != g.viewer)
+	if (!g.initialized || !g.win || !g.viewer_mode || w != g.win)
 		return;
 	if (!node || !node->data)
 		return;
@@ -1379,8 +1581,6 @@ void feh_thumbnail_viewer_changed(winwidget w, gib_list *node)
 	if (idx >= 0) {
 		grid_set_selected(idx);
 		g.pending_reveal = 1;
-		if (g.win->visible)
-			winwidget_render_image(g.win, 0, 0);
 	}
 }
 
@@ -1388,7 +1588,7 @@ void feh_thumbnail_viewer_scan_ready(winwidget w, gib_list *target)
 {
 	const char *wanted = NULL;
 
-	if (!g.initialized || !g.win || w != g.viewer ||
+	if (!g.initialized || !g.win || w != g.win ||
 			!g.waiting_viewer_scan)
 		return;
 	g.waiting_viewer_scan = 0;
@@ -1406,7 +1606,7 @@ void feh_thumbnail_viewer_file_removed(winwidget w)
 	int old = g.selected;
 	const char *wanted = NULL;
 
-	if (!g.initialized || !g.win || w != g.viewer)
+	if (!g.initialized || !g.win || !g.viewer_mode || w != g.win)
 		return;
 	if (current_file && current_file->data &&
 			gib_list_find_by_data(filelist, current_file->data) == current_file)
@@ -1414,13 +1614,11 @@ void feh_thumbnail_viewer_file_removed(winwidget w)
 	filelist_len = gib_list_length(filelist);
 	grid_build_cells(wanted, old, 0);
 	g.pending_reveal = 1;
-	if (g.win->visible)
-		winwidget_render_image(g.win, 0, 0);
 }
 
 int feh_thumbnail_is_linked_viewer(winwidget w)
 {
-	return g.initialized && g.viewer && w == g.viewer;
+	return g.initialized && g.win && g.viewer_mode && w == g.win;
 }
 
 void feh_thumbnail_window_closing(winwidget w)
@@ -1428,73 +1626,22 @@ void feh_thumbnail_window_closing(winwidget w)
 	if (!g.initialized || !w)
 		return;
 
-	if (w == g.win) {
-		feh_file *selected = NULL;
-		if (g.selected >= 0 && g.selected < g.n_cells &&
-				g.cells[g.selected].file &&
-				gib_list_find_by_data(filelist,
-					g.cells[g.selected].file) != NULL)
-			selected = g.cells[g.selected].file;
-		feh_remove_timer_by_name("GRID_SCAN_POLL");
-		feh_remove_timer_by_name("GRID_TILE_POLL");
-		grid_clear_cells();
-		free(g.saved_selection);
-		g.saved_selection = NULL;
-		g.win = NULL;
-		g.scanning = 0;
-		g.scan_prepares = 0;
-		g.initial_scan = 0;
-		g.waiting_viewer_scan = 0;
-		g.selected = -1;
-		g.scroll = 0;
-		if (!shutting_down && g.viewer && !g.viewer->visible) {
-			if (selected) {
-				/* Closing the grid returns to the viewer. */
-				grid_show_viewer_at(selected);
-			} else {
-				winwidget_show(g.viewer);
-				grid_focus_window(g.viewer);
-			}
-		}
+	if (w != g.win)
 		return;
-	}
-
-	if (w == g.viewer) {
-		feh_file *selected = NULL;
-		if (w->file && w->file->data &&
-				gib_list_find_by_data(filelist, w->file->data) == w->file)
-			selected = FEH_FILE(w->file->data);
-		else if (current_file && current_file->data &&
-				gib_list_find_by_data(filelist, current_file->data) == current_file)
-			selected = FEH_FILE(current_file->data);
-		g.viewer = NULL;
-		if (!shutting_down && g.win && !g.win->visible) {
-			if (g.waiting_viewer_scan) {
-				/* Take over the scan the viewer started. */
-				g.waiting_viewer_scan = 0;
-				g.scanning = 1;
-				g.scan_prepares = 1;
-				feh_remove_timer_by_name("SCAN_POLL");
-				feh_add_timer(cb_grid_scan_poll, g.win,
-						GRID_SCAN_POLL_DELAY,
-						"GRID_SCAN_POLL");
-			} else if (selected && !feh_scan_pending()) {
-				const char *wanted = selected->filename;
-				int idx = grid_find_cell_file(selected);
-				if (idx >= 0) {
-					grid_set_selected(idx);
-				} else {
-					int found = grid_build_cells(wanted, 0, 0);
-					if (found < 0 && g.n_cells > 0)
-						grid_set_selected(0);
-				}
-			}
-			g.pending_reveal = 1;
-			winwidget_render_image(g.win, 0, 0);
-			winwidget_show(g.win);
-			grid_focus_window(g.win);
-		}
-	}
+	feh_remove_timer_by_name("GRID_SCAN_POLL");
+	feh_remove_timer_by_name("GRID_TILE_POLL");
+	g.win = NULL;
+	grid_clear_cells();
+	free(g.saved_selection);
+	g.saved_selection = NULL;
+	g.viewer_mode = 0;
+	g.scanning = 0;
+	g.scan_prepares = 0;
+	g.initial_scan = 0;
+	g.waiting_viewer_scan = 0;
+	g.selected = -1;
+	g.scroll = 0;
+	(void) shutting_down;
 }
 
 void feh_thumbnail_shutdown_begin(void)

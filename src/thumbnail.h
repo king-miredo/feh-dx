@@ -64,6 +64,7 @@ void feh_thumbnail_viewer_changed(winwidget w, gib_list *node);
 int feh_thumbnail_is_linked_viewer(winwidget w);
 void feh_thumbnail_viewer_scan_ready(winwidget w, gib_list *target);
 void feh_thumbnail_viewer_file_removed(winwidget w);
+int feh_thumbnail_scan_took_over(winwidget w);
 
 /* Thumbnail cache helpers (used by the load child process). */
 int feh_thumbnail_cache_read(feh_file *file, Imlib_Image *out,

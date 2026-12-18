@@ -1317,6 +1317,20 @@ static void cb_scan_complete(winwidget w)
 	if (!target)
 		target = filelist;
 
+	if (feh_thumbnail_scan_took_over(w)) {
+		free(displayed);
+		if (standin) {
+			slideshow_free_standin(standin);
+			standin = NULL;
+		}
+		if (preview_temp_node)
+			slideshow_free_preview_temp();
+		winwidget_set_busy(w, 0);
+		winwidget_set_status(w, NULL);
+		feh_thumbnail_viewer_scan_ready(w, target);
+		return;
+	}
+
 	need_load = (!had_image || !displayed
 			|| strcmp(displayed, FEH_FILE(target->data)->filename) != 0);
 
@@ -1370,6 +1384,15 @@ static void cb_scan_poll(void *data)
 
 	feh_scan_poll();
 	found = feh_scan_found_count();
+
+	if (feh_thumbnail_scan_took_over(w)) {
+		if (!feh_scan_finished()) {
+			feh_add_timer(cb_scan_poll, w, 0.05, "SCAN_POLL");
+			return;
+		}
+		cb_scan_complete(w);
+		return;
+	}
 
 	/* Decode the --start-at target (or the file named as the only argument)
 	 * as soon as the scanner has established that it is a file, without
@@ -1633,6 +1656,9 @@ void cb_slide_timer(void *data)
 	winwidget w = (winwidget) data;
 	int anim_paused = 0;
 
+	if (!w || w->type != WIN_TYPE_SLIDESHOW)
+		return;
+
 #ifdef IMLIB_IMAGE_ANIMATED
 	if (w && w->anim && w->anim->paused)
 		anim_paused = 1;
@@ -1790,6 +1816,12 @@ void cb_reload_timer(void *data)
 	char *current_filename;
 
 	winwidget w = (winwidget) data;
+
+	if (w && w->type == WIN_TYPE_THUMBNAIL) {
+		if (opt.reload > 0 && !opt.paused)
+			feh_add_unique_timer(cb_reload_timer, w, opt.reload);
+		return;
+	}
 
 	if (opt.paused) {
 		feh_add_unique_timer(cb_reload_timer, w, opt.reload);

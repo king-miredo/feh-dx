@@ -1063,8 +1063,7 @@ void feh_menu_init_main(void)
 	feh_menu_add_entry(m, "Reset", NULL, CB_RESET, 0, NULL);
 	feh_menu_add_entry(m, "Resize Window", NULL, CB_FIT, 0, NULL);
 	feh_menu_add_entry(m, "Reload", NULL, CB_RELOAD, 0, NULL);
-	if (opt.thumbs)
-		feh_menu_add_entry(m, "Thumbnails", NULL, CB_TOGGLE_THUMBNAILS, 0, NULL);
+	feh_menu_add_entry(m, "Thumbnails", NULL, CB_TOGGLE_THUMBNAILS, 0, NULL);
 	feh_menu_add_entry(m, "Save Image", NULL, CB_SAVE_IMAGE, 0, NULL);
 	feh_menu_add_entry(m, "Save List", NULL, CB_SAVE_FILELIST, 0, NULL);
 	feh_menu_add_entry(m, "Copy Image to Clipboard", NULL, CB_COPY_IMAGE, 0, NULL);
