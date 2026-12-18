@@ -25,6 +25,7 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 ## Implemented changes
 
 ### Identity / build outputs
+- `help` build switch now defaults to `1` (`config.mk`), so a plain `make` includes built-in `--help` text.
 - Renamed package/binary identity to `feh-dx` (`config.mk`: `PACKAGE ?= feh-dx`, version fallback `3.13.1-dx`).
 - Build now produces only `src/feh-dx` (no `feh` binary built/installed, to avoid conflicting with plain feh and to keep breaking changes isolated).
 - Install target installs executable as `feh-dx` (`/usr/local/bin/feh-dx` by default) and man page as `feh-dx.1` (`man feh-dx(1)`). Makefile install dependency fixed to use `src/feh-dx`.
