@@ -2,14 +2,11 @@
 
 ## About
 
-There are a bunch of things that always bothered me about feh, so I went and changed them.
+feh-dx is an **extremely** opinionated modification of *feh-reloaded*, which adds support for animation playback to mainline feh.
 
-Based on *feh-reloaded*, which adds support for animation playback. The original readme for feh-reloaded is at the bottom of this file.
+There are a bunch of things that always bothered me about feh, so I went and changed them. Or rather, I pointed various AI agents at the problem; you have been warned.
 
-You know, I never did figure out what the "dx" was supposed to be, it just sounded cool. It isn't "deluxe". I'm half-tempted to rename this project feh-xxl because it is relatively unminimalist. It's still made to be mean and lean, but there are quite a few wrinkles in the design to combat pain points I've had with mainline feh.
-
-I have also shamelessly made several features more like jpegview on Windows. feh-dx is not meant to be a 1:1 clone of jpegview, it is still feh and should do many of the things that feh does, but ultimately, it is quite opinionated (read: I do what I want to make this comfortable for me; if you really hate things, point your favorite LLM at the source/your config file and set things up the way you'd like).
-
+The original readme for feh-reloaded is at the bottom of this file. See `COPYING` for the license.
 
 ## Changes
 
@@ -21,7 +18,13 @@ I have also shamelessly made several features more like jpegview on Windows. feh
 * separate config from feh (due to the rather large amount of changes)
 * significantly enhanced loading on slow systems/over the network
 
-It's still feh, but built around being able to navigate through a folder of images. There remain quite a few reasons why you would want to have feh or feh-reloaded still installed, mostly related to scripts that use feh to do something, but feh-dx is designed for comfortable interactive viewing of folders full of images.
+There are certainly other changes; read the git history and the man page for further details.
+
+It's still feh, but primarily built around being able to navigate through a folder of images. There remain quite a few reasons why you would want to have feh or feh-reloaded still installed, mostly related to scripts that use feh to do something, but feh-dx is designed for comfortable interactive viewing of folders full of images.
+
+I shamelessly made several features more like jpegview on Windows. feh-dx is not meant to be a 1:1 clone of jpegview, it is still feh and should do many of the things that feh does, but ultimately, it is quite opinionated (read: I do what I want to make this comfortable for me; if you really hate things, point your favorite LLM at the source/your config file and set things up the way you'd like).
+
+You know, I never did figure out what the "dx" was supposed to be, it just sounded cool. It isn't "deluxe". I'm half-tempted to rename this project feh-xxl because it is relatively unminimalist. It's still made to be mean and lean, but there are quite a few wrinkles in the design to combat pain points I've had with mainline feh, and this has fattened things up quite a bit, of course.
 
 ---
 
