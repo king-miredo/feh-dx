@@ -516,3 +516,13 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
 - **Docs.** Updated man page and `help.raw` for grid labels, single-window
   switching, and the Thumbnails menu entry.
 
+## Round 23: fix corrupt selection highlight
+
+- **Corrupt pixels in selected grid tiles.** `imlib_create_image()` does not
+  clear its pixels. Drawing a thumbnail leaves blending enabled, so the
+  semi-transparent selection tint was blended onto stale memory instead of
+  replacing it. This showed garbage strips and wrong colours inside the
+  selected tile, especially with some layouts and scales. The tint fill now
+  disables blending first, so every tint pixel is overwritten before the tint
+  is blended onto the cell.
+

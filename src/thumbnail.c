@@ -625,6 +625,12 @@ static void grid_draw_cell(winwidget w, int idx)
 		int tw_tint = g.cell_w - 4, th_tint = g.cell_h - 4;
 		tint = imlib_create_image(tw_tint, th_tint);
 		if (tint) {
+			/* The previous thumbnail blend may have left blending
+			 * enabled.  Disable it so the semi-transparent fill replaces
+			 * the new image's uninitialised pixels instead of blending
+			 * with stale memory. */
+			imlib_context_set_image(tint);
+			imlib_context_set_blend(0);
 			gib_imlib_image_set_has_alpha(tint, 1);
 			gib_imlib_image_fill_rectangle(tint, 0, 0, tw_tint,
 					th_tint, 50, 50, 255, 100);
