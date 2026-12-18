@@ -65,14 +65,14 @@ int main(int argc, char **argv)
 		init_keyevents();
 		init_buttonbindings();
 #ifdef HAVE_INOTIFY
-        if (opt.auto_reload) {
-            opt.inotify_fd = inotify_init();
-            if (opt.inotify_fd < 0) {
-                opt.auto_reload = 0;
-                weprintf("inotify_init failed:");
-                weprintf("Disabling inotify-based auto-reload");
-            }
-        }
+		if (opt.auto_reload) {
+			opt.inotify_fd = inotify_init();
+			if (opt.inotify_fd < 0) {
+				opt.auto_reload = 0;
+				weprintf("inotify_init failed:");
+				weprintf("Disabling inotify-based auto-reload");
+			}
+		}
 #endif
 	}
 
@@ -365,9 +365,8 @@ void feh_clean_exit(void)
 	free(opt.menu_font);
 
 #ifdef HAVE_INOTIFY
-    if (opt.auto_reload)
-        if (close(opt.inotify_fd))
-            eprintf("inotify close failed");
+    if (opt.inotify_fd >= 0 && close(opt.inotify_fd))
+        eprintf("inotify close failed");
 #endif
 
 	if(disp)

@@ -548,3 +548,19 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   UndefinedBehaviorSanitizer and with Valgrind. No errors, invalid accesses,
   uninitialised reads, or definite leaks were reported.
 
+## Round 25: CI workflow fixes
+
+- **Test fixtures updated for the fork name.** `test/no-loadable-files` and
+  `test/no-loadable-files.help` now expect `feh-dx:` and `feh-dx --help`,
+  matching the renamed binary.
+- **Inotify cleanup in non-display modes.** `feh_clean_exit()` now closes
+  `inotify_fd` only when it was opened, so list mode with `inotify=1` no longer
+  reports `inotify close failed`.
+- **Build with `verscmp=0`.** Added `-D_DEFAULT_SOURCE` to `CFLAGS`, so
+  `DT_REG`/`DT_DIR` are available for the directory scanner on glibc when
+  `_GNU_SOURCE` is not defined by `HAVE_STRVERSCMP`.
+- **Workflow updated.** Uses `actions/checkout@v5`, installs `mandoc` so the
+  man page lint test runs, stops the matrix job on the first failed build/test,
+  and disables fail-fast across matrix entries. All four `inotify`/`verscmp`
+  combinations were built and tested in a clean Ubuntu container.
+

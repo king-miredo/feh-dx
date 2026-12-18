@@ -10,29 +10,37 @@ on:
 
 jobs:
   c:
-
     runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
         curl: [0, 1]
         exif: [0, 1]
         xinerama: [0, 1]
 
     steps:
-      - uses: actions/checkout@v4
-      - name: APT
+      - uses: actions/checkout@v5
+      - name: Update APT
         run: sudo apt-get -y update
       - name: Install Dependencies
-        run: sudo apt-get -y install build-essential libx11-dev libimlib2-dev libpng-dev libtest-command-perl libtest-simple-perl
+        run: sudo apt-get -y install build-essential libx11-dev libimlib2-dev libpng-dev libtest-command-perl libtest-simple-perl mandoc
       - name: Install libcurl
-        if: matrix.curl
+        if: matrix.curl == 1
         run: sudo apt-get -y install libcurl4-openssl-dev
       - name: Install libexif
-        if: matrix.exif
+        if: matrix.exif == 1
         run: sudo apt-get -y install libexif-dev
       - name: Install Xinerama
-        if: matrix.xinerama
+        if: matrix.xinerama == 1
         run: sudo apt-get -y install libxinerama-dev
       - name: Build and Test
-        run: for inotify in 0 1; do for verscmp in 0 1; do make curl=${{ matrix.curl }} exif=${{ matrix.exif }} inotify=$inotify verscmp=$verscmp xinerama=${{ matrix.xinerama }} && make test && make clean; done; done
+        run: |
+          set -e
+          for inotify in 0 1; do
+            for verscmp in 0 1; do
+              make PACKAGE=feh-dx curl=${{ matrix.curl }} exif=${{ matrix.exif }} inotify=$inotify verscmp=$verscmp xinerama=${{ matrix.xinerama }}
+              make PACKAGE=feh-dx test
+              make clean
+            done
+          done
