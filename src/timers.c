@@ -60,7 +60,7 @@ double feh_get_time(void)
 
 void feh_remove_timer_by_data(void *data)
 {
-	fehtimer ft, ptr, pptr;
+	fehtimer ft, ptr, pptr, next;
 
 	D(("removing timer for %p\n", data));
 	pptr = NULL;
@@ -68,22 +68,23 @@ void feh_remove_timer_by_data(void *data)
 	while (ptr) {
 		D(("Stepping through event list\n"));
 		ft = ptr;
+		next = ptr->next;
 		if (ft->data == data) {
 			D(("Found it. Removing\n"));
 			if (pptr)
-				pptr->next = ft->next;
+				pptr->next = next;
 			else
-				first_timer = ft->next;
-			if (ft->next)
-				ft->next->in += ft->in;
+				first_timer = next;
+			if (next)
+				next->in += ft->in;
 			if (ft->name)
 				free(ft->name);
-			if (ft)
-				free(ft);
-			return;
+			free(ft);
+			ptr = next;
+			continue;
 		}
 		pptr = ptr;
-		ptr = ptr->next;
+		ptr = next;
 	}
 	return;
 }

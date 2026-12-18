@@ -1064,9 +1064,8 @@ void winwidget_destroy(winwidget winwid)
 	feh_thumbnail_window_closing(winwid);
 	/* feh-dx: stop an asynchronous load belonging to this window. */
 	slideshow_window_closing(winwid);
-	if (opt.reload > 0 && opt.multiwindow) {
-		feh_remove_timer_by_data(winwid);
-	}
+	/* Drop every timer that still points at this window before freeing it. */
+	feh_remove_timer_by_data(winwid);
 	winwidget_destroy_xwin(winwid);
 	winwidget_status_cache_clear(winwid);
 	if (winwid->name)

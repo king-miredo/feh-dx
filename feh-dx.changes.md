@@ -526,3 +526,24 @@ This file tracks the `feh-dx` modifications made on top of this `feh-reloaded` /
   disables blending first, so every tint pixel is overwritten before the tint
   is blended onto the cell.
 
+## Round 24: code sanity audit of the grid changes
+
+- **Timers no longer outlive a destroyed window.** `winwidget_destroy()` only
+  removed timers pointing at the window in one multiwindow reload case. A
+  pending `SCAN_POLL` (or another timer) could fire after the window was freed,
+  for example when a viewer was switched to the grid during a scan and then
+  closed. All timers with that window's data are now removed on destroy, and
+  `feh_remove_timer_by_data()` removes every matching timer instead of only the
+  first.
+- **Preview temp node cleanup.** Closing or switching a viewer to the grid now
+  frees the temporary `--start-at` preview node if it owns it, instead of
+  leaving it allocated.
+- **Thumbnail cache writer fixes.** `feh_png_write_png_fd()` now closes the fd
+  itself on `fdopen()` failure and returns `-1` on errors instead of `0` (which
+  the caller treated as success and renamed an empty/corrupt temp file). The
+  caller no longer closes the already-closed temp fd a second time.
+- **Checks:** rebuilt normally; ran the grid, viewer swap, rescan, cache write,
+  removal and delete paths under headless Xvfb with AddressSanitizer +
+  UndefinedBehaviorSanitizer and with Valgrind. No errors, invalid accesses,
+  uninitialised reads, or definite leaks were reported.
+

@@ -27,6 +27,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <stdio.h>
 #include <stdarg.h>
+#include <unistd.h>
 
 #include "feh_png.h"
 
@@ -111,27 +112,28 @@ int feh_png_write_png_fd(Imlib_Image image, int fd, ...)
 	char *pair_key, *pair_text;
 #endif				/* PNG_TEXT_SUPPORTED */
 
-	if (!(fp = fdopen(fd, "wb")))
-		return 0;
+	if (!(fp = fdopen(fd, "wb"))) {
+		close(fd);
+		return -1;
+	}
 
 	png_ptr = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
 	if (!png_ptr) {
 		fclose(fp);
-		return 0;
+		return -1;
 	}
 
 	info_ptr = png_create_info_struct(png_ptr);
 	if (!info_ptr) {
 		png_destroy_write_struct(&png_ptr, (png_infopp) NULL);
 		fclose(fp);
-		return 0;
+		return -1;
 	}
 
 	if (setjmp(png_jmpbuf(png_ptr))) {
 		fclose(fp);
 		png_destroy_write_struct(&png_ptr, &info_ptr);
-		png_destroy_info_struct(png_ptr, &info_ptr);
-		return 0;
+		return -1;
 	}
 
 	w = gib_imlib_image_get_width(image);
@@ -185,7 +187,6 @@ int feh_png_write_png_fd(Imlib_Image image, int fd, ...)
 
 	png_write_end(png_ptr, info_ptr);
 	png_destroy_write_struct(&png_ptr, &info_ptr);
-	png_destroy_info_struct(png_ptr, &info_ptr);
 
 	fclose(fp);
 

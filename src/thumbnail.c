@@ -1870,15 +1870,14 @@ void feh_thumbnail_cache_save(feh_file *file, Imlib_Image image,
 				(long long) sb.st_mtime);
 		snprintf(c_width, sizeof(c_width), "%d", orig_w);
 		snprintf(c_height, sizeof(c_height), "%d", orig_h);
-		if (!feh_png_write_png_fd(scaled, tmp_fd, "Thumb::URI", uri,
+		if (feh_png_write_png_fd(scaled, tmp_fd, "Thumb::URI", uri,
 					"Thumb::MTime", c_mtime,
 					"Thumb::Image::Width", c_width,
-					"Thumb::Image::Height", c_height)) {
+					"Thumb::Image::Height", c_height) == 0) {
 			rename(tmp_thumb_file, thumb_file);
 		} else {
 			unlink(tmp_thumb_file);
 		}
-		close(tmp_fd);
 	}
 	free(tmp_thumb_file);
 	free(uri);

@@ -1588,6 +1588,13 @@ void slideshow_window_closing(winwidget w)
 	if (!w)
 		slideshow_skip_reset();
 
+	if (preview_temp_node && w && w->file == preview_temp_node) {
+		if (current_file == preview_temp_node)
+			current_file = NULL;
+		w->file = NULL;
+		slideshow_free_preview_temp();
+	}
+
 	if (load_standin) {
 		if (w && w->file == load_standin)
 			w->file = NULL;
