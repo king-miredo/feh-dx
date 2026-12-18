@@ -17,6 +17,7 @@ The original readme for feh-reloaded is at the bottom of this file. See `COPYING
 * spacebar toggles between fit to window area and 100% zoom
 * separate config from feh (due to the rather large amount of changes)
 * significantly enhanced loading on slow systems/over the network
+* built-in `--help` text is included by default (`help=1`)
 
 There are certainly other changes; read the git history and the man page for further details.
 
